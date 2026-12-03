@@ -1,3 +1,46 @@
+## v0.5.0 후보: Claude 제한 초기화·추가 정보, 프로세스 10위 (2026-12-03, 미커밋)
+
+브랜치 `feature/claude-usage-extras`(`main` `4b46f2b`에서 분기). 아직 커밋하지 않았고, 커밋·병합·버전 올림은 사용자 승인을 기다린다.
+
+**Claude(helper → 앱):**
+- helper `sanitizeUsage()`가 CLI `rate_limits`에서 다음 값만 골라 넘긴다. 단, 식별자와 금액은 넘기지 않는다.
+  - `seven_day_opus`·`seven_day_sonnet`
+  - `extra_usage`: 켜짐 여부와 %만
+  - `cedar_ember`: 제한 초기화 지급분. 남은 횟수·기한·일시 중지
+  - `juniper_tide`: 세션 초기화 제안
+- 테스트: `helper-sanitize.test.mjs` 6개, helper 합계 21개.
+- 팝오버에 행 세 가지를 추가했다. 모두 직접 조회 값이 신선할 때만 보인다.
+  - 모델별 7일 한도
+  - 「제한 초기화」: N회 사용 가능 / 현재 초기화 없음 / 정보 없음과 기한 상세
+  - 「추가 사용량」
+- Tokenly는 초기화를 표시만 한다. 사용(claim) 엔드포인트는 호출하지 않는다.
+- 5시간 창이 직접 조회에서 `100%·초기화 시각 없음`(빈 창)으로 오면, 신선한 statusLine 값을 대신 쓴다. 저장본 응답(사건 B) 대비다.
+- Claude 영수증 문구를 「마지막 갱신」에서 「마지막 조회」로 바꿨다.
+- 수동 새로고침이 실패하면 「새로고침 실패 · 시각」을 다음 성공 때까지 주황색으로 표시한다.
+
+**프로세스 목록:**
+- 계산기가 CPU·메모리를 각각 10개까지 보관한다.
+- 5개를 넘으면 목록 아래에 「N위까지 ⌄」 / 「접기 ⌃」 버튼이 나온다. 제목도 TOP 5와 TOP N 사이에서 바뀐다.
+- 팝오버를 닫으면 다시 접힌다.
+
+**테스트 정리:**
+- 지난 정리(2026-11-09) 때 `ClaudeOptionalUsageTests`의 fixture 경로를 `ClaudeUsageHelper/...`로 잘못 바꿨었다. 이를 `src/ClaudeUsageHelper/...`로 바로잡았다. 이 테스트는 `TOKENLY_CLAUDE_DEV`에서만 돌아서 당시 전체 테스트에서 드러나지 않았다.
+- `TOKENLY_CLAUDE_DEV` 테스트 빌드가 제품 전용 API 때문에 컴파일되지 않던 문제도 고쳤다. 해당 테스트를 `#if !TOKENLY_CLAUDE_DEV`로 감쌌다.
+
+**검증:**
+- Debug 전체 XCTest 488개 통과
+- `TOKENLY_CLAUDE_DEV` Claude 테스트 통과
+- helper Node 21개 통과
+- Release 빌드 통과
+- `git diff --check` 통과
+- 실화면 확인: 저장소 밖 복사본(`/private/tmp/tokenly-v050-fixture`)에 가짜 Claude 값과 스냅샷 코드를 넣어 뷰를 PNG로 렌더링했다. 저장소 코드는 바꾸지 않았다.
+  - 초기화 있음 / 없음 / 정보 없음 세 경우
+  - CPU·RAM 접힘(TOP 5 + 「10위까지」)과 펼침(TOP 10 + 「접기」)
+
+**미확인:**
+- 실제 `cedar_ember`·`juniper_tide` 값의 모양. 현재 계정 응답에서 둘 다 null이라, 사용자가 초기화를 받으면 실데이터로 다시 확인해야 한다.
+- `extra_usage` 금액의 단위. 확인되지 않아 금액은 표시하지 않는다.
+
 ## 작업 폴더·저장소 정리 (2026-11-09)
 
 사용자 요청: 앱 구성 외 파일(시안 등) 삭제, 폴더 구조 정리. 기능 코드는 변경하지 않았다.
