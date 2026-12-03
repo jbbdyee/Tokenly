@@ -1,6 +1,22 @@
-## v0.5.0 후보: Claude 제한 초기화·추가 정보, 프로세스 10위 (2026-12-03, 미커밋)
+## v0.5.0(8): Claude 제한 초기화·추가 정보, 프로세스 10위 (2026-12-03, 병합·Push 완료, 미출시)
 
-브랜치 `feature/claude-usage-extras`(`main` `4b46f2b`에서 분기). 아직 커밋하지 않았고, 커밋·병합·버전 올림은 사용자 승인을 기다린다.
+**Git 반영(사용자 승인):**
+- 브랜치 `feature/claude-usage-extras`(`main` `4b46f2b`에서 분기)에 커밋 3개를 만들었다.
+  - `43d537e` 프로세스 10위
+  - `9ff836f` Claude 추가 정보와 테스트 수정
+  - `799fc7f` 0.5.0(8) 버전, CHANGELOG, 이 문서
+- `test`에 `--no-ff`로 병합했다(`9e24841`).
+- `test`에서 다시 검증했다. 모두 통과:
+  - XCTest 488개
+  - helper Node 21개
+  - Release 빌드
+  - `git diff --check`
+- `main`을 fast-forward하고 `main`·`test`를 Push했다. 작업 브랜치는 삭제했다.
+- **아직 하지 않은 것:**
+  - GitHub Release·태그·ZIP 패키징(`scripts/release.sh`)
+  - README의 "현재 정식 버전" 갱신(0.4.1 그대로)
+  - 설치본 교체
+- 위 출시 작업은 사용자 승인 후에 진행한다. CHANGELOG에는 `[0.5.0] - 미출시`로 적었다.
 
 **Claude(helper → 앱):**
 - helper `sanitizeUsage()`가 CLI `rate_limits`에서 다음 값만 골라 넘긴다. 단, 식별자와 금액은 넘기지 않는다.
