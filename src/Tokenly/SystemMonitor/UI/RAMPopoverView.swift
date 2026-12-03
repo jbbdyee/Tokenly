@@ -15,6 +15,7 @@ struct RAMPopoverView: View {
     @Environment(\.colorScheme) private var colorScheme
     @State private var showsAvailableHelp = false
     @State private var showsTopHelp = false
+    @State private var showsAllProcesses = false
     @State private var windowHandle = PopoverWindowHandle()
 
     /// Confirmed palette.
@@ -56,8 +57,12 @@ struct RAMPopoverView: View {
         .frame(width: 340)
         .background(.regularMaterial)
         .onAppear { SystemPopoverVisibility.set(.memory, visible: true, controller: controller, source: "appear") }
-        .onDisappear { SystemPopoverVisibility.set(.memory, visible: false, controller: controller, source: "disappear") }
+        .onDisappear {
+            showsAllProcesses = false
+            SystemPopoverVisibility.set(.memory, visible: false, controller: controller, source: "disappear")
+        }
         .background(WindowVisibilityReporter(handle: windowHandle) { visible in
+            if !visible { showsAllProcesses = false } // Each opening starts folded.
             SystemPopoverVisibility.set(.memory, visible: visible, controller: controller, source: "window")
         })
         .onChange(of: processTop.snapshot) { _, snapshot in
@@ -177,7 +182,8 @@ struct RAMPopoverView: View {
     private var topFive: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 4) {
-                Text("프로세스 TOP 5").font(.system(size: 12, weight: .semibold))
+                Text(SystemWidgetPresentation.processListTitle(expanded: showsAllProcesses, available: memoryCount))
+                    .font(.system(size: 12, weight: .semibold))
                 Button { showsTopHelp.toggle() } label: { Image(systemName: "info.circle").font(.system(size: 10)) }
                     .buttonStyle(.borderless)
                     .foregroundStyle(.tertiary)
@@ -194,7 +200,9 @@ struct RAMPopoverView: View {
                 if snapshot.memory.isEmpty {
                     note("표시할 프로세스가 없습니다")
                 } else {
-                    ForEach(SystemWidgetPresentation.memoryTopRows(snapshot.memory), id: \.pid) { row in
+                    ForEach(SystemWidgetPresentation.memoryTopRows(
+                        snapshot.memory, limit: showsAllProcesses ? ProcessTopSnapshot.expandedRows
+                                                                  : ProcessTopSnapshot.collapsedRows), id: \.pid) { row in
                         HStack(spacing: 8) {
                             ProcessIconView(image: icons.icon(pid: row.pid, startTicks: row.startTicks))
                             Text(row.name).font(.system(size: 12)).lineLimit(1).truncationMode(.middle)
@@ -205,10 +213,16 @@ struct RAMPopoverView: View {
                         }
                         .accessibilityElement(children: .combine)
                     }
+                    ProcessListToggleButton(expanded: $showsAllProcesses, available: snapshot.memory.count)
                 }
             }
             if showsTopHelp { helpText(SystemWidgetPresentation.memoryTopHelp) }
         }
+    }
+
+    private var memoryCount: Int {
+        if case .available(let snapshot)? = processTop.snapshot { return snapshot.memory.count }
+        return 0
     }
 
     private func note(_ text: String) -> some View {

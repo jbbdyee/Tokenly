@@ -175,6 +175,41 @@ final class SystemWidgetPresentationTests: XCTestCase {
 
     // MARK: Process TOP 5
 
+    func testProcessListUnfoldsToTenAndFoldsBack() {
+        XCTAssertNil(SystemWidgetPresentation.processListToggle(expanded: false, available: 5), "Nothing more to show")
+        XCTAssertEqual(SystemWidgetPresentation.processListToggle(expanded: false, available: 12),
+                       .init(title: "10위까지", symbol: "chevron.down", accessibilityLabel: "프로세스 5개 더 보기"))
+        XCTAssertEqual(SystemWidgetPresentation.processListToggle(expanded: false, available: 7),
+                       .init(title: "7위까지", symbol: "chevron.down", accessibilityLabel: "프로세스 2개 더 보기"))
+        XCTAssertEqual(SystemWidgetPresentation.processListToggle(expanded: true, available: 10)?.title, "접기")
+        XCTAssertEqual(SystemWidgetPresentation.processListTitle(expanded: false, available: 10), "프로세스 TOP 5")
+        XCTAssertEqual(SystemWidgetPresentation.processListTitle(expanded: true, available: 10), "프로세스 TOP 10")
+        XCTAssertEqual(SystemWidgetPresentation.processListTitle(expanded: true, available: 7), "프로세스 TOP 7")
+        XCTAssertEqual(SystemWidgetPresentation.processListTitle(expanded: true, available: 3), "프로세스 TOP 5")
+
+        let cpu = (1...12).map { ProcessCPUEntry(pid: Int32($0), name: "p\($0)", percent: Double($0)) }
+        XCTAssertEqual(SystemWidgetPresentation.cpuTopRows(cpu).map(\.pid), [12, 11, 10, 9, 8])
+        XCTAssertEqual(SystemWidgetPresentation.cpuTopRows(cpu, limit: 10).map(\.pid), Array((3...12).reversed()).map(Int32.init))
+        let memory = (1...12).map { ProcessMemoryEntry(pid: Int32($0), name: "m\($0)", footprintBytes: UInt64($0)) }
+        XCTAssertEqual(SystemWidgetPresentation.memoryTopRows(memory, limit: 10).count, 10)
+    }
+
+    func testCalculatorKeepsTenOfEachRanking() {
+        let entries = (1...15).map { ProcessRawEntry(pid: Int32($0), name: "p\($0)", startTicks: 1, userTicks: 0,
+                                                     systemTicks: 0, footprintBytes: UInt64($0)) }
+        let previous = ProcessRawSnapshot(uptimeNanoseconds: 1_000_000_000, entries: entries, permissionDeniedCount: 0)
+        let current = ProcessRawSnapshot(uptimeNanoseconds: 2_000_000_000, entries: entries.map {
+            ProcessRawEntry(pid: $0.pid, name: $0.name, startTicks: 1, userTicks: UInt64($0.pid) * 1_000_000,
+                            systemTicks: 0, footprintBytes: $0.footprintBytes)
+        }, permissionDeniedCount: 0)
+        let top = ProcessTopCalculator.calculate(previous: previous, current: current, timebaseNumer: 1, timebaseDenom: 1)
+        XCTAssertEqual(top.cpu.count, 10)
+        XCTAssertEqual(top.memory.count, 10)
+        XCTAssertEqual(top.cpu.first?.pid, 15)
+        XCTAssertEqual(top.memory.last?.pid, 6)
+        XCTAssertEqual(top.readableCount, 15)
+    }
+
     func testProcessCPUIsPerCoreAndMayExceedAHundred() {
         XCTAssertEqual(SystemWidgetPresentation.processCPUText(123.44), "123.4%")
         XCTAssertEqual(SystemWidgetPresentation.processCPUText(0.04), "0.0%")

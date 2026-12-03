@@ -185,9 +185,10 @@ enum SystemWidgetPresentation {
         let percentText: String
     }
 
-    static func cpuTopRows(_ entries: [ProcessCPUEntry]) -> [CPUTopRow] {
+    static func cpuTopRows(_ entries: [ProcessCPUEntry],
+                           limit: Int = ProcessTopSnapshot.collapsedRows) -> [CPUTopRow] {
         entries.sorted { $0.percent == $1.percent ? $0.pid < $1.pid : $0.percent > $1.percent }
-            .prefix(5)
+            .prefix(max(0, limit))
             .map { CPUTopRow(pid: $0.pid, startTicks: $0.startTicks, name: $0.name, percentText: processCPUText($0.percent)) }
     }
 
@@ -266,14 +267,37 @@ enum SystemWidgetPresentation {
         let bytesText: String
     }
 
-    /// Largest footprint first, at most five.
-    static func memoryTopRows(_ entries: [ProcessMemoryEntry]) -> [MemoryTopRow] {
+    /// Largest footprint first, at most `limit` (five unless the list is unfolded).
+    static func memoryTopRows(_ entries: [ProcessMemoryEntry],
+                              limit: Int = ProcessTopSnapshot.collapsedRows) -> [MemoryTopRow] {
         entries.sorted { $0.footprintBytes == $1.footprintBytes ? $0.pid < $1.pid : $0.footprintBytes > $1.footprintBytes }
-            .prefix(5)
+            .prefix(max(0, limit))
             .map { MemoryTopRow(pid: $0.pid, startTicks: $0.startTicks, name: $0.name, bytesText: processMemoryText($0.footprintBytes)) }
     }
 
     // MARK: Process TOP 5
+
+    /// Fold/unfold control under a process list. Not "더보기": it says how far the list goes ("10위까지").
+    struct ProcessListToggle: Equatable {
+        let title: String
+        let symbol: String
+        let accessibilityLabel: String
+    }
+
+    /// nil when unfolding would add nothing (five or fewer readable processes).
+    static func processListToggle(expanded: Bool, available: Int) -> ProcessListToggle? {
+        guard available > ProcessTopSnapshot.collapsedRows else { return nil }
+        let more = min(available, ProcessTopSnapshot.expandedRows)
+        return expanded
+            ? ProcessListToggle(title: "접기", symbol: "chevron.up", accessibilityLabel: "프로세스 목록 접기")
+            : ProcessListToggle(title: "\(more)위까지", symbol: "chevron.down",
+                                accessibilityLabel: "프로세스 \(more - ProcessTopSnapshot.collapsedRows)개 더 보기")
+    }
+
+    static func processListTitle(expanded: Bool, available: Int) -> String {
+        expanded && available > ProcessTopSnapshot.collapsedRows
+            ? "프로세스 TOP \(min(available, ProcessTopSnapshot.expandedRows))" : "프로세스 TOP 5"
+    }
 
     /// Percent of one core, like Activity Monitor: one decimal, **not** capped at 100 (a multithreaded process
     /// can exceed it). Not the AI 0...100 formatter.
