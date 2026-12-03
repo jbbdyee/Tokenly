@@ -64,6 +64,8 @@ struct ExternalUsageSnapshot: Equatable {
     let fetchedAt: Date
     var source: ExternalUsageSource = .statusLine
     var sourceTimes: [ExternalUsageSource: Date] = [:]
+    /// Claude's direct SDK extras (model windows, extra usage, limit resets); nil without fresh direct data.
+    var claudeExtras: ClaudeAccountExtras? = nil
 }
 
 enum ExternalUsageSource: Hashable {

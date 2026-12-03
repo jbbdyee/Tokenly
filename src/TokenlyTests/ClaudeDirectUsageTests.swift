@@ -114,4 +114,104 @@ final class ClaudeDirectUsageTests: XCTestCase {
         XCTAssertEqual(selection.directWindows[.fiveHour]?.receivedAt, received)
         XCTAssertEqual(selection.directWindows[.sevenDay]?.receivedAt, secondAt)
     }
+
+    // MARK: - v0.5.0 extras
+
+    private let base = #""five_hour":{"utilization":20,"resets_at":null},"seven_day":{"utilization":40,"resets_at":null}"#
+
+    func testExtrasAreNotReportedWhenTheResponseLacksTheirKeys() throws {
+        let result = try parse(#"{"rate_limits_available":true,"rate_limits":{"# + base + "}}")
+        XCTAssertEqual(result.extras, ClaudeAccountExtras())
+        XCTAssertEqual(ClaudeResetText.countText(result.extras.limitResets, now: received), "정보 없음")
+        XCTAssertEqual(ClaudeResetText.detailLines(result.extras.limitResets, now: received),
+                       ["Claude CLI가 제한 초기화 정보를 제공하지 않았습니다."])
+    }
+
+    func testNullResetKeysMeanNoResetNow() throws {
+        let result = try parse(#"{"rate_limits_available":true,"rate_limits":{"# + base +
+                               #","cedar_ember":null,"juniper_tide":null,"extra_usage":{"is_enabled":false,"utilization":null}}}"#)
+        XCTAssertEqual(result.extras.limitResets, .empty)
+        XCTAssertEqual(ClaudeResetText.countText(result.extras.limitResets, now: received), "현재 초기화 없음")
+        XCTAssertEqual(ClaudeResetText.detailLines(result.extras.limitResets, now: received), [])
+        XCTAssertEqual(result.extras.extraUsage, ClaudeExtraUsage(isEnabled: false, usedPercent: nil))
+        XCTAssertEqual(ClaudeResetText.extraUsageText(result.extras.extraUsage!), "꺼짐")
+    }
+
+    func testGrantsCountOnlyUsableResetsAndListSoonestDeadlineFirst() throws {
+        let zone = TimeZone(identifier: "Asia/Seoul")!
+        let late = "2027-01-20T00:00:00Z", soon = "2027-01-10T00:00:00Z", past = "2027-01-01T00:00:00Z"
+        let result = try parse(#"{"rate_limits_available":true,"rate_limits":{"# + base + #","cedar_ember":{"eligible":true,"grants":["# +
+            #"{"label":"Thanks","resets_total":2,"resets_left":2,"ends_at":"\#(late)","paused":false},"# +
+            #"{"label":null,"resets_total":1,"resets_left":1,"ends_at":"\#(soon)","paused":true},"# +
+            #"{"label":"Old","resets_total":1,"resets_left":1,"ends_at":"\#(past)"},"# +
+            #"{"label":"Used","resets_total":1,"resets_left":0,"ends_at":null},"# +
+            #"{"label":"Bad","resets_left":-1}]},"juniper_tide":null}}"#)
+        let now = ISO8601DateFormatter().date(from: "2027-01-05T00:00:00Z")!
+        let resets = result.extras.limitResets
+        XCTAssertEqual(resets.usableCount(now: now), 3)
+        XCTAssertEqual(ClaudeResetText.countText(resets, now: now), "3회 사용 가능")
+        XCTAssertEqual(ClaudeResetText.detailLines(resets, now: now, timeZone: zone), [
+            "1번째 초기화 1회 · 사용 기한 1월 10일 오전 9:00 · 일시 중지",
+            "Thanks 2회 · 사용 기한 1월 20일 오전 9:00",
+        ])
+    }
+
+    func testSessionResetOfferIsShownOnlyWhenEligible() throws {
+        func resets(_ tide: String) throws -> ClaudeLimitResets {
+            try parse(#"{"rate_limits_available":true,"rate_limits":{"# + base + #","juniper_tide":"# + tide + "}}")
+                .extras.limitResets
+        }
+        let zone = TimeZone(identifier: "Asia/Seoul")!
+        let now = ISO8601DateFormatter().date(from: "2027-01-05T00:00:00Z")!
+        let available = try resets(#"{"eligible":true,"available":true,"resets_per_week":1}"#)
+        XCTAssertEqual(ClaudeResetText.countText(available, now: now), "세션 초기화 가능")
+        XCTAssertEqual(ClaudeResetText.detailLines(available, now: now), ["세션 한도 초기화: 지금 사용 가능"])
+        let later = try resets(#"{"eligible":true,"available":false,"next_available_at":"2027-01-07T03:00:00Z"}"#)
+        XCTAssertEqual(ClaudeResetText.countText(later, now: now), "현재 초기화 없음")
+        XCTAssertEqual(ClaudeResetText.detailLines(later, now: now, timeZone: zone),
+                       ["세션 한도 초기화: 1월 7일 오후 12:00 이후 가능"])
+        let ineligible = try resets(#"{"eligible":false,"available":true}"#)
+        XCTAssertEqual(ineligible, .empty)
+    }
+
+    func testModelWindowsAndExtraUsagePercent() throws {
+        let result = try parse(#"{"rate_limits_available":true,"rate_limits":{"# + base +
+            #","seven_day_opus":{"utilization":75,"resets_at":"2027-01-10T00:00:00Z"},"seven_day_sonnet":null,"# +
+            #""extra_usage":{"is_enabled":true,"utilization":12.6}}}"#)
+        XCTAssertEqual(result.extras.modelWindows.map(\.name), ["7일 Opus 한도"])
+        XCTAssertEqual(result.extras.modelWindows.first?.remainingPercent, 25)
+        XCTAssertEqual(ClaudeResetText.extraUsageText(result.extras.extraUsage!), "켜짐 · 월 한도 13% 사용")
+        XCTAssertEqual(ClaudeResetText.extraUsageText(ClaudeExtraUsage(isEnabled: nil, usedPercent: nil)), "설정 없음")
+        // Model windows never become 5h/7d quotas, so the menu bar and summary stay unchanged.
+        XCTAssertEqual(Set(result.windows.keys), [.fiveHour, .sevenDay])
+    }
+
+    func testEmptyFiveHourWindowYieldsToFreshStatusLineWithUpcomingReset() throws {
+        var selection = ClaudeUsageSelection()
+        selection.accept(try parse(#"{"rate_limits_available":true,"rate_limits":{"five_hour":{"utilization":0,"resets_at":null},"seven_day":{"utilization":59,"resets_at":null}}}"#))
+        let reset = received.addingTimeInterval(4 * 3600)
+        func feed(_ resetsAt: Date?, at: Date) -> ExternalUsageSnapshot {
+            ExternalUsageSnapshot(metrics: .quotas([QuotaMetric(name: "5시간 한도", remainingPercent: 88, resetsAt: resetsAt)]),
+                                  fetchedAt: at)
+        }
+        let now = received.addingTimeInterval(60)
+        let chosen = selection.displayed(statusLine: feed(reset, at: received.addingTimeInterval(-300)), now: now,
+                                         directMaxAge: 900)
+        XCTAssertEqual(chosen[.fiveHour]?.value.source, .statusLine)
+        XCTAssertEqual(chosen[.fiveHour]?.value.quota.remainingPercent, 88)
+        XCTAssertEqual(chosen[.sevenDay]?.value.source, .directCLI)
+        // Without a fresh, future reset the direct value is kept as before.
+        for statusLine in [feed(nil, at: received), feed(received.addingTimeInterval(-10), at: received),
+                           feed(reset, at: received.addingTimeInterval(-3600))] {
+            XCTAssertEqual(selection.displayed(statusLine: statusLine, now: now, directMaxAge: 900)[.fiveHour]?.value.source,
+                           .directCLI)
+        }
+    }
+
+    func testExtrasFollowDirectFreshness() throws {
+        var selection = ClaudeUsageSelection()
+        selection.accept(try parse(#"{"rate_limits_available":true,"rate_limits":{"# + base + #","cedar_ember":null}}"#))
+        XCTAssertEqual(selection.extras(now: received.addingTimeInterval(900), directMaxAge: 900)?.limitResets, .empty)
+        XCTAssertNil(selection.extras(now: received.addingTimeInterval(901), directMaxAge: 900))
+    }
 }

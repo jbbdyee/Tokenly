@@ -43,6 +43,60 @@ struct ClaudeWindowValue: Equatable {
 struct ClaudeDirectResult {
     let windows: [ClaudeWindow: ClaudeWindowValue]
     let receivedAt: Date
+    var extras = ClaudeAccountExtras()
+}
+
+/// Optional account details from the same SDK usage response. Every part is display-only, and each
+/// "not reported" state is kept apart from "reported as none" so Tokenly never invents a value.
+struct ClaudeAccountExtras: Equatable {
+    /// Per-model weekly windows (Opus, Sonnet) when the plan has them; absent and null both mean none.
+    var modelWindows: [QuotaMetric] = []
+    /// nil = the response had no `extra_usage` key.
+    var extraUsage: ClaudeExtraUsage?
+    var limitResets: ClaudeLimitResets = .notReported
+}
+
+struct ClaudeExtraUsage: Equatable {
+    /// nil = reported as null (no extra usage settings on this account).
+    let isEnabled: Bool?
+    /// Share of the monthly extra-usage limit used, 0–100; nil when not given.
+    let usedPercent: Double?
+}
+
+/// "제한 초기화" in the Claude app. Read from undocumented `cedar_ember` / `juniper_tide` keys of the
+/// usage response; Tokenly only displays them and never claims a reset.
+enum ClaudeLimitResets: Equatable {
+    /// Neither key was in the response (older CLI or a changed response).
+    case notReported
+    case reported(grants: [ClaudeResetGrant], sessionReset: ClaudeSessionReset?)
+
+    static let empty = ClaudeLimitResets.reported(grants: [], sessionReset: nil)
+}
+
+struct ClaudeResetGrant: Equatable {
+    let label: String?
+    let resetsLeft: Int
+    let resetsTotal: Int?
+    let startsAt: Date?
+    let endsAt: Date?
+    let paused: Bool
+}
+
+struct ClaudeSessionReset: Equatable {
+    let available: Bool
+    let nextAvailableAt: Date?
+    let resetsPerWeek: Int?
+}
+
+extension ClaudeLimitResets {
+    /// Grants that still have resets left and have not ended, soonest end first (no end date last).
+    func usableGrants(now: Date) -> [ClaudeResetGrant] {
+        guard case .reported(let grants, _) = self else { return [] }
+        return grants.filter { $0.resetsLeft > 0 && ($0.endsAt.map { $0 > now } ?? true) }
+            .sorted { ($0.endsAt ?? .distantFuture) < ($1.endsAt ?? .distantFuture) }
+    }
+
+    func usableCount(now: Date) -> Int { usableGrants(now: now).reduce(0) { $0 + $1.resetsLeft } }
 }
 
 struct ClaudeDirectUsageProvider {
@@ -85,10 +139,66 @@ enum ClaudeDirectUsageParser {
                 source: .directCLI, receivedAt: receivedAt)
         }
         guard !windows.isEmpty else { throw ExternalProviderError.noData }
-        return ClaudeDirectResult(windows: windows, receivedAt: receivedAt)
+        return ClaudeDirectResult(windows: windows, receivedAt: receivedAt, extras: parseExtras(limits))
     }
 
-    private static func parseReset(_ value: String) -> Date? {
+    static let modelWindows: [(key: String, label: String)] = [
+        ("seven_day_opus", "7일 Opus 한도"), ("seven_day_sonnet", "7일 Sonnet 한도"),
+    ]
+
+    static func parseExtras(_ limits: [String: Any]) -> ClaudeAccountExtras {
+        var extras = ClaudeAccountExtras()
+        for (key, label) in modelWindows {
+            guard let raw = limits[key] as? [String: Any], let used = percent(raw["utilization"]) else { continue }
+            extras.modelWindows.append(QuotaMetric(name: label, remainingPercent: 100 - used,
+                                                   resetsAt: (raw["resets_at"] as? String).flatMap(parseReset)))
+        }
+        if limits.keys.contains("extra_usage") {
+            let raw = limits["extra_usage"] as? [String: Any]
+            extras.extraUsage = ClaudeExtraUsage(isEnabled: boolean(raw?["is_enabled"]),
+                                                 usedPercent: percent(raw?["utilization"]))
+        }
+        let hasGrants = limits.keys.contains("cedar_ember"), hasSession = limits.keys.contains("juniper_tide")
+        if hasGrants || hasSession {
+            let grants = ((limits["cedar_ember"] as? [String: Any])?["grants"] as? [[String: Any]] ?? [])
+                .compactMap { raw -> ClaudeResetGrant? in
+                    guard let left = integer(raw["resets_left"]) else { return nil }
+                    return ClaudeResetGrant(label: (raw["label"] as? String).flatMap { $0.isEmpty ? nil : $0 },
+                                            resetsLeft: left, resetsTotal: integer(raw["resets_total"]),
+                                            startsAt: (raw["starts_at"] as? String).flatMap(parseReset),
+                                            endsAt: (raw["ends_at"] as? String).flatMap(parseReset),
+                                            paused: boolean(raw["paused"]) == true)
+                }
+            var session: ClaudeSessionReset?
+            if let raw = limits["juniper_tide"] as? [String: Any], boolean(raw["eligible"]) == true {
+                session = ClaudeSessionReset(available: boolean(raw["available"]) == true,
+                                             nextAvailableAt: (raw["next_available_at"] as? String).flatMap(parseReset),
+                                             resetsPerWeek: integer(raw["resets_per_week"]))
+            }
+            extras.limitResets = .reported(grants: grants, sessionReset: session)
+        }
+        return extras
+    }
+
+    private static func number(_ value: Any?) -> Double? {
+        guard let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() else { return nil }
+        return number.doubleValue.isFinite ? number.doubleValue : nil
+    }
+
+    private static func percent(_ value: Any?) -> Double? {
+        number(value).flatMap { (0...100).contains($0) ? $0 : nil }
+    }
+
+    private static func integer(_ value: Any?) -> Int? {
+        number(value).flatMap { $0 >= 0 && $0 <= 1000 && $0.rounded() == $0 ? Int($0) : nil }
+    }
+
+    private static func boolean(_ value: Any?) -> Bool? {
+        guard let number = value as? NSNumber, CFGetTypeID(number) == CFBooleanGetTypeID() else { return nil }
+        return number.boolValue
+    }
+
+    static func parseReset(_ value: String) -> Date? {
         guard value.range(of: #"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$"#,
                           options: .regularExpression) != nil else { return nil }
         let formatter = ISO8601DateFormatter()
@@ -102,13 +212,33 @@ enum ClaudeDirectUsageParser {
 /// Testable connection policy. Not wired to ExternalProviderStore or any timer in this phase.
 struct ClaudeUsageSelection {
     private(set) var directWindows: [ClaudeWindow: ClaudeWindowValue] = [:]
+    private(set) var directExtras: ClaudeAccountExtras?
     private(set) var lastDirectSuccessAt: Date?
     private(set) var lastDirectError: ClaudeUsageRunnerError?
 
     mutating func accept(_ result: ClaudeDirectResult) {
         directWindows.merge(result.windows) { _, incoming in incoming }
+        directExtras = result.extras
         lastDirectSuccessAt = result.receivedAt
         lastDirectError = nil
+    }
+
+    /// The latest direct extras while the direct data is still fresh; nil otherwise.
+    func extras(now: Date, directMaxAge: TimeInterval) -> ClaudeAccountExtras? {
+        guard let directExtras, let at = lastDirectSuccessAt, maxAgeContains(now.timeIntervalSince(at), directMaxAge)
+        else { return nil }
+        return directExtras
+    }
+
+    /// The CLI can answer from a stored snapshot taken just before a new 5-hour window started
+    /// (2026-11-06): 0% used with no reset time. That empty window is not trusted over a fresh
+    /// statusLine value that names an upcoming reset.
+    static func isEmptyFiveHourWindow(_ value: ClaudeWindowValue) -> Bool {
+        value.quota.remainingPercent >= 100 && value.quota.resetsAt == nil
+    }
+
+    private func maxAgeContains(_ age: TimeInterval, _ maxAge: TimeInterval) -> Bool {
+        maxAge >= 0 && age >= 0 && age <= maxAge
     }
 
     mutating func fail(_ error: ClaudeUsageRunnerError) {
@@ -135,7 +265,11 @@ struct ClaudeUsageSelection {
         var selected: [ClaudeWindow: (value: ClaudeWindowValue, stale: Bool)] = [:]
         for window in ClaudeWindow.allCases {
             let direct = directWindows[window], status = statusWindows[window]
-            if fresh(direct, maxAge: directMaxAge), let direct {
+            if window == .fiveHour, let direct, fresh(direct, maxAge: directMaxAge),
+               Self.isEmptyFiveHourWindow(direct), let status, fresh(status, maxAge: statusLineMaxAge),
+               let reset = status.quota.resetsAt, reset > now {
+                selected[window] = (status, false)
+            } else if fresh(direct, maxAge: directMaxAge), let direct {
                 selected[window] = (direct, false)
             } else if fresh(status, maxAge: statusLineMaxAge), let status {
                 selected[window] = (status, false)

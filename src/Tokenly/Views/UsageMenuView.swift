@@ -81,7 +81,7 @@ struct UsageMenuView: View {
                         if let date = externalStore.agySourceTimes[.statusLine] {
                             Text("AGY 상태줄 마지막 수신: \(CompactDateTime.string(for: date))")
                         }
-                        Text("마지막 갱신은 직접 조회 성공 시각, 마지막 수신은 상태줄 데이터 수신 시각입니다. 다시 읽기만 해서는 시각이 바뀌지 않습니다.")
+                        Text("마지막 갱신은 AGY 직접 조회 성공 시각, 마지막 조회는 Claude SDK 조회 성공 시각(Claude CLI가 저장해 둔 값으로 답할 수 있음), 마지막 수신은 상태줄 데이터 수신 시각입니다. 다시 읽기만 해서는 시각이 바뀌지 않습니다.")
                         Text("Claude는 마지막 수신 후 15분이 지나면 이전 데이터로 표시합니다. AGY도 오래된 대체 데이터는 최신 조회로 표시하지 않습니다.")
                         if !agyInfoQuotas.isEmpty {
                             Divider()
@@ -298,6 +298,11 @@ struct UsageMenuView: View {
                 Text(notice).font(.caption).foregroundStyle(.orange)
                     .fixedSize(horizontal: false, vertical: true)
             }
+            if let failed = externalStore.claudeManualFailureAt {
+                Text(UsagePopoverCopy.claudeManualFailure(at: failed)).font(.caption).foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .help(CompactDateTime.fullString(for: failed))
+            }
 #endif
             switch externalStore.state(for: .claude) {
             case .idle: Text(UsagePopoverCopy.claudeIdleDetail).font(.caption).foregroundStyle(.secondary)
@@ -307,12 +312,14 @@ struct UsageMenuView: View {
                     .fixedSize(horizontal: false, vertical: true)
                 if let previous {
                     claudeMetrics(previous.metrics)
+                    claudeExtrasSection(previous.claudeExtras)
                     Text("이전 데이터 · \(claudeReceipt(previous))")
                         .font(.caption2).foregroundStyle(.secondary)
                         .help(CompactDateTime.fullString(for: previous.fetchedAt))
                 }
             case .success(let value):
                 claudeMetrics(value.metrics)
+                claudeExtrasSection(value.claudeExtras)
                 Text(claudeReceipt(value))
                     .font(.caption2).foregroundStyle(.secondary)
                     .help(CompactDateTime.fullString(for: value.fetchedAt))
@@ -334,7 +341,9 @@ struct UsageMenuView: View {
 #endif
 #if TOKENLY_CLAUDE_PRODUCT_CANDIDATE && !TOKENLY_CLAUDE_DEV
         if let direct = snapshot.sourceTimes[.directCLI] {
-            let receipt = "마지막 갱신 \(CompactDateTime.string(for: direct))"
+            // "조회": when Tokenly last asked. The CLI may answer from its own stored snapshot, so this is
+            // not the time Anthropic last updated the numbers (2026-11-06 record).
+            let receipt = "마지막 조회 \(CompactDateTime.string(for: direct))"
             if let feed = snapshot.sourceTimes[.statusLine] {
                 return receipt + " · 마지막 수신 \(CompactDateTime.string(for: feed))"
             }
@@ -348,7 +357,44 @@ struct UsageMenuView: View {
 
     @ViewBuilder
     private func claudeMetrics(_ metrics: ExternalMetrics) -> some View {
-        if case .quotas(let quotas) = metrics {
+        if case .quotas(let quotas) = metrics { claudeQuotaRows(quotas) }
+    }
+
+    /// Model windows, limit resets and extra usage from the direct SDK route; nothing without it.
+    @ViewBuilder
+    private func claudeExtrasSection(_ extras: ClaudeAccountExtras?) -> some View {
+        if let extras {
+            if !extras.modelWindows.isEmpty { claudeQuotaRows(extras.modelWindows) }
+            VStack(alignment: .leading, spacing: 3) {
+                HStack {
+                    Text("제한 초기화").font(.caption.weight(.medium))
+                    Spacer()
+                    Text(ClaudeResetText.countText(extras.limitResets))
+                        .font(.caption.weight(.semibold)).monospacedDigit()
+                        .foregroundStyle(extras.limitResets.usableCount(now: Date()) > 0 ? .primary : .secondary)
+                }
+                ForEach(ClaudeResetText.detailLines(extras.limitResets), id: \.self) { line in
+                    Text(line).font(.caption2).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .accessibilityElement(children: .combine)
+            .help(ClaudeResetText.help)
+            if let extra = extras.extraUsage {
+                HStack {
+                    Text("추가 사용량").font(.caption.weight(.medium))
+                    Spacer()
+                    Text(ClaudeResetText.extraUsageText(extra)).font(.caption).monospacedDigit()
+                        .foregroundStyle(.secondary)
+                }
+                .accessibilityElement(children: .combine)
+                .help("Claude 앱 설정 → 사용량의 사용 크레딧입니다. 금액 단위가 응답에 명시되지 않아 비율만 표시합니다.")
+            }
+        }
+    }
+
+    private func claudeQuotaRows(_ quotas: [QuotaMetric]) -> some View {
+        Group {
             VStack(alignment: .leading, spacing: 10) {
                 ForEach(quotas) { quota in
                     VStack(alignment: .leading, spacing: 4) {
@@ -595,6 +641,10 @@ enum UsagePopoverCopy {
 #endif
     }
 
+    static func claudeManualFailure(at date: Date, now: Date = Date()) -> String {
+        "새로고침 실패 · \(CompactDateTime.string(for: date, now: now)). 아래는 이전에 받은 데이터입니다."
+    }
+
     static func claudeDetail(_ error: ExternalProviderError) -> String {
         switch error {
         case .claudeStaleData, .noData: return "Claude Code 사용 시 갱신됩니다."
@@ -728,6 +778,55 @@ enum ResetCreditText {
         let sameYear = calendar.component(.year, from: date) == calendar.component(.year, from: now)
         formatter.dateFormat = sameYear ? "M월 d일 a h:mm" : "yyyy년 M월 d일 a h:mm"
         return formatter.string(from: date)
+    }
+}
+
+/// Wording for Claude's limit resets ("제한 초기화") and extra usage. Display only.
+enum ClaudeResetText {
+    static let help = "Claude 앱 설정 → 사용량의 '제한 초기화'와 같은 정보입니다. Tokenly는 표시만 하며 초기화를 사용하지 않습니다."
+
+    static func countText(_ resets: ClaudeLimitResets, now: Date = Date()) -> String {
+        guard case .reported(_, let session) = resets else { return "정보 없음" }
+        let count = resets.usableCount(now: now)
+        if count > 0 { return "\(count)회 사용 가능" }
+        if session?.available == true { return "세션 초기화 가능" }
+        return "현재 초기화 없음"
+    }
+
+    /// One line per usable grant, soonest deadline first, then the session-reset offer if any.
+    static func detailLines(_ resets: ClaudeLimitResets, now: Date = Date(),
+                            timeZone: TimeZone = .current) -> [String] {
+        guard case .reported(_, let session) = resets else {
+            return ["Claude CLI가 제한 초기화 정보를 제공하지 않았습니다."]
+        }
+        var lines = resets.usableGrants(now: now).enumerated().map { index, grant -> String in
+            var parts = ["\(grant.label ?? "\(index + 1)번째 초기화") \(grant.resetsLeft)회"]
+            if let start = grant.startsAt, start > now {
+                parts.append("\(ResetCreditText.deadline(start, now: now, timeZone: timeZone))부터")
+            }
+            parts.append(grant.endsAt.map { "사용 기한 \(ResetCreditText.deadline($0, now: now, timeZone: timeZone))" }
+                         ?? "사용 기한 없음")
+            if grant.paused { parts.append("일시 중지") }
+            return parts.joined(separator: " · ")
+        }
+        if let session {
+            if session.available {
+                lines.append("세션 한도 초기화: 지금 사용 가능")
+            } else if let next = session.nextAvailableAt, next > now {
+                lines.append("세션 한도 초기화: \(ResetCreditText.deadline(next, now: now, timeZone: timeZone)) 이후 가능")
+            }
+        }
+        return lines
+    }
+
+    static func extraUsageText(_ extra: ClaudeExtraUsage) -> String {
+        switch extra.isEnabled {
+        case .none: return "설정 없음"
+        case .some(false): return "꺼짐"
+        case .some(true):
+            guard let used = extra.usedPercent else { return "켜짐" }
+            return "켜짐 · 월 한도 \(Int(used.rounded()))% 사용"
+        }
     }
 }
 

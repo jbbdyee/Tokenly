@@ -109,6 +109,7 @@ private actor ClaudeOptionalUsageState {
         let source: ExternalUsageSource = fresh.allSatisfy { $0.source == .directCLI }
             ? .directCLI : .statusLine
         return ExternalUsageSnapshot(metrics: .quotas(fresh.map(\.quota)), fetchedAt: captured,
-                                     source: source, sourceTimes: times)
+                                     source: source, sourceTimes: times,
+                                     claudeExtras: selection.extras(now: now, directMaxAge: directMaxAge))
     }
 }
