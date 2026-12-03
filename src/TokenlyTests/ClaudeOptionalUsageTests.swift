@@ -982,7 +982,7 @@ final class ClaudeOptionalUsageTests: XCTestCase {
     func testMockUIFixtureMatchesSDKContractAndStatusLineFallback() async throws {
         let fixture = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("ClaudeUsageHelper/fixtures/mock-ui-success.json")
+            .appendingPathComponent("src/ClaudeUsageHelper/fixtures/mock-ui-success.json")
         let data = try Data(contentsOf: fixture)
         let parsed = try ClaudeDirectUsageParser.parse(data, receivedAt: Date())
         XCTAssertEqual(parsed.windows[.fiveHour]?.quota.remainingPercent, 80)
@@ -1201,6 +1201,8 @@ extension ClaudeOptionalUsageTests {
         XCTAssertEqual(trialRetry, .refused(.limitedTrial))
     }
 
+    // Product-route store APIs are compiled out when TOKENLY_CLAUDE_DEV is also set.
+#if !TOKENLY_CLAUDE_DEV
     @MainActor
     func testWakeSchedulesOneDelayedRefreshAndSleepCancelsIt() async throws {
         let clock = Clock()
@@ -1270,6 +1272,44 @@ extension ClaudeOptionalUsageTests {
         store.handleSystemWillSleep()
     }
 
+    @MainActor
+    func testFailedManualRefreshIsShownUntilTheNextSuccess() async throws {
+        let clock = Clock()
+        let runner = SequenceRunner([.failure(.network), .failure(.network), .success(directJSON)])
+        let provider = ClaudeOptionalUsageProvider(
+            statusLine: MockStatusLine(result: .failure(ExternalProviderError.noData)),
+            route: .experimentalDirect(provider: ClaudeDirectUsageProvider(runner: runner, now: { clock.date }),
+                                       maxAge: 900),
+            now: { clock.date }, gate: ClaudeDirectRefreshGate(successInterval: 60))
+        let name = "tokenly.claude.manualfail.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        defer { defaults.removePersistentDomain(forName: name) }
+        let settings = ProviderDisplaySettings(defaults: defaults)
+        settings.showsClaude = true
+        let store = ExternalProviderStore(displaySettings: settings, now: { clock.date },
+                                          providers: [.claude: provider])
+        defer { store.handleSystemWillSleep() }
+        await (try XCTUnwrap(store.refresh(.claude))).value
+        XCTAssertNil(store.claudeManualFailureAt, "an automatic failure is not a manual one")
+
+        clock.date = clock.date.addingTimeInterval(60)
+        store.refreshSelected(force: true)
+        for _ in 0..<100 where store.claudeManualFailureAt == nil { try await Task.sleep(nanoseconds: 20_000_000) }
+        XCTAssertEqual(store.claudeManualRetry, .allowed)
+        XCTAssertEqual(store.claudeManualFailureAt, clock.date)
+        XCTAssertEqual(UsagePopoverCopy.claudeManualFailure(at: clock.date, now: clock.date),
+                       "새로고침 실패 · \(CompactDateTime.string(for: clock.date, now: clock.date)). 아래는 이전에 받은 데이터입니다.")
+
+        clock.date = clock.date.addingTimeInterval(600)
+        store.refreshSelected(force: true)
+        for _ in 0..<100 where store.claudeManualFailureAt != nil { try await Task.sleep(nanoseconds: 20_000_000) }
+        XCTAssertNil(store.claudeManualFailureAt)
+        let calls = await runner.calls
+        XCTAssertEqual(calls, 3)
+    }
+#endif
+
+#if !TOKENLY_CLAUDE_DEV // Product-route wording; the dev build keeps its own labels.
     func testPopoverShowsDirectStopEvenWithStatusLineData() {
         let received = Date(timeIntervalSince1970: 1_800_000_000)
         let feed = ExternalLoadState.success(status(received))
@@ -1308,4 +1348,5 @@ extension ClaudeOptionalUsageTests {
         // AGY wording is unchanged.
         XCTAssertEqual(UsagePopoverCopy.agyStatus(feed), "갱신 지연")
     }
+#endif
 }

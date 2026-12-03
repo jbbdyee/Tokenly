@@ -45,6 +45,8 @@ final class ExternalProviderStore: ObservableObject {
     @Published private(set) var claudeDirectStatus: ClaudeDirectRefreshStatus?
     /// Result of the last manual refresh request for the direct route.
     @Published private(set) var claudeManualRetry: ClaudeManualRetryDecision?
+    /// When a manual refresh started a direct request that did not succeed; cleared by the next success.
+    @Published private(set) var claudeManualFailureAt: Date?
     private var claudeTimer: Timer?
     private var claudeSleepObserver: NSObjectProtocol?
     /// Set between willSleep and didWake. Timers that fire during a dark wake see it and do nothing.
@@ -156,8 +158,15 @@ final class ExternalProviderStore: ObservableObject {
         if displaySettings.showsClaude, force, directClaudeEnabled,
            let claude = providers[.claude] as? ClaudeOptionalUsageProvider {
             Task {
-                claudeManualRetry = await claude.prepareManualRetry()
-                _ = refresh(.claude)
+                let decision = await claude.prepareManualRetry()
+                claudeManualRetry = decision
+                let started = now()
+                guard let task = refresh(.claude) else { return }
+                await task.value
+                // Only a request this refresh was allowed to start can fail; a refusal is shown separately.
+                if decision == .allowed, (claudeDirectStatus?.lastSuccessAt ?? .distantPast) < started {
+                    claudeManualFailureAt = now()
+                }
             }
         } else if displaySettings.showsClaude, force || !directClaudeEnabled {
             _ = refresh(.claude)
@@ -188,6 +197,10 @@ final class ExternalProviderStore: ObservableObject {
 #if TOKENLY_CLAUDE_PRODUCT_CANDIDATE && !TOKENLY_CLAUDE_DEV
             if id == .claude, let claude = provider as? ClaudeOptionalUsageProvider, claude.usesDirectSDK {
                 claudeDirectStatus = await claude.directStatus()
+                if let failed = claudeManualFailureAt, let success = claudeDirectStatus?.lastSuccessAt,
+                   success > failed {
+                    claudeManualFailureAt = nil
+                }
                 if !isSystemAsleep { scheduleClaude(at: await claude.nextAutomaticRefresh()) }
             }
 #endif

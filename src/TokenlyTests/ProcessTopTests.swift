@@ -33,13 +33,13 @@ final class ProcessTopCalculationTests: XCTestCase {
     }
 
     func testSortLimitAndPartialReads() {
-        let entries = (1...8).map { raw(Int32($0), user: UInt64($0) * 1_000_000,
-                                            memory: UInt64(9 - $0) * 1_000_000) }
+        let entries = (1...12).map { raw(Int32($0), user: UInt64($0) * 1_000_000,
+                                             memory: UInt64(13 - $0) * 1_000_000) }
         let before = reading(1, entries.map { raw($0.pid) })
         let after = reading(1_000_000_001, entries, denied: 50)
         let result = ProcessTopCalculator.calculate(previous: before, current: after, timebaseNumer: 1, timebaseDenom: 1)
-        XCTAssertEqual(result.cpu.map(\.pid), [8, 7, 6, 5, 4])
-        XCTAssertEqual(result.memory.map(\.pid), [1, 2, 3, 4, 5])
+        XCTAssertEqual(result.cpu.map(\.pid), Array((3...12).reversed()).map(Int32.init), "Highest first, at most ten")
+        XCTAssertEqual(result.memory.map(\.pid), Array(1...10).map(Int32.init))
         XCTAssertEqual(result.permissionDeniedCount, 50)
         XCTAssertEqual(ProcessTopCalculator.calculate(previous: nil, current: reading(1, Array(entries.prefix(2))),
                                                       timebaseNumer: 1, timebaseDenom: 1).memory.count, 2)
@@ -64,13 +64,13 @@ final class ProcessTopCalculationTests: XCTestCase {
         let firstResult = try await sampler.sample()
         let first = try XCTUnwrap(firstResult.value)
         XCTAssertFalse(first.cpuHasBaseline)
-        XCTAssertLessThanOrEqual(first.memory.count, 5)
+        XCTAssertLessThanOrEqual(first.memory.count, ProcessTopSnapshot.expandedRows)
         try? await Task.sleep(nanoseconds: 1_000_000_000)
         let secondResult = try await sampler.sample()
         let second = try XCTUnwrap(secondResult.value)
         XCTAssertTrue(second.cpuHasBaseline)
-        XCTAssertLessThanOrEqual(second.cpu.count, 5)
-        XCTAssertLessThanOrEqual(second.memory.count, 5)
+        XCTAssertLessThanOrEqual(second.cpu.count, ProcessTopSnapshot.expandedRows)
+        XCTAssertLessThanOrEqual(second.memory.count, ProcessTopSnapshot.expandedRows)
         var costs: [Double] = []
         for _ in 0..<5 {
             let start = CFAbsoluteTimeGetCurrent()

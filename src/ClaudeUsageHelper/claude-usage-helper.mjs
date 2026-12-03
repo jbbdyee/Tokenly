@@ -70,6 +70,69 @@ export function retryAfterSeconds(error, now = Date.now()) {
   return Math.min(Math.max(seconds, 0), MAX_RETRY_AFTER);
 }
 
+const WINDOW_KEYS = ['five_hour', 'seven_day', 'seven_day_opus', 'seven_day_sonnet'];
+const MAX_GRANTS = 10;
+const isObject = (value) => !!value && typeof value === 'object' && !Array.isArray(value);
+const shortText = (value, max = 64) =>
+  typeof value === 'string' && value.length <= max && !/[\u0000-\u001f\u007f]/.test(value) ? value : null;
+const finite = (value) => typeof value === 'number' && Number.isFinite(value) ? value : null;
+const count = (value) => Number.isInteger(value) && value >= 0 && value <= 1000 ? value : null;
+const flag = (value) => typeof value === 'boolean' ? value : null;
+
+function safeWindow(window) {
+  if (window === null) return null;
+  if (!isObject(window)) return undefined;
+  return { utilization: finite(window.utilization), resets_at: shortText(window.resets_at) };
+}
+
+// Plan extra usage: on/off and the percentage only. Money amounts are left out because the response
+// does not state their unit (minor units or display value), and Tokenly never guesses a figure.
+function safeExtraUsage(value) {
+  if (value === null) return null;
+  if (!isObject(value)) return undefined;
+  return { is_enabled: flag(value.is_enabled), utilization: finite(value.utilization) };
+}
+
+// Limit-reset grants (`cedar_ember`, shown as "제한 초기화" in the Claude app). Undocumented: the CLI
+// passes the usage endpoint's body through the SDK. Read-only; ids are dropped so nothing can be claimed.
+function safeResetGrants(value) {
+  if (value === null) return null;
+  if (!isObject(value)) return undefined;
+  const grants = Array.isArray(value.grants) ? value.grants.filter(isObject).slice(0, MAX_GRANTS)
+    .map((grant) => ({
+      label: shortText(grant.label), resets_total: count(grant.resets_total),
+      resets_left: count(grant.resets_left), starts_at: shortText(grant.starts_at),
+      ends_at: shortText(grant.ends_at), usable_now: flag(grant.usable_now), paused: flag(grant.paused),
+    })).filter((grant) => grant.resets_left !== null) : null;
+  return { eligible: flag(value.eligible), at_limit: flag(value.at_limit), grants,
+           weekly_resets_at: shortText(value.weekly_resets_at), cooldown_until: shortText(value.cooldown_until) };
+}
+
+// Session-limit reset offer (`juniper_tide`). Undocumented like `cedar_ember`; read-only.
+function safeSessionReset(value) {
+  if (value === null) return null;
+  if (!isObject(value)) return undefined;
+  return { eligible: flag(value.eligible), available: flag(value.available),
+           next_available_at: shortText(value.next_available_at),
+           weekly_resets_at: shortText(value.weekly_resets_at), resets_per_week: count(value.resets_per_week) };
+}
+
+/// Reduces the SDK usage response to the allow-listed fields Tokenly displays. A key missing from the
+/// response stays missing (the CLI did not report it); a null stays null (reported as none).
+export function sanitizeUsage(response) {
+  const limits = response.rate_limits;
+  if (!isObject(limits)) return { rate_limits_available: response.rate_limits_available, rate_limits: null };
+  const entries = [];
+  for (const key of WINDOW_KEYS) if (key in limits) entries.push([key, safeWindow(limits[key])]);
+  if ('extra_usage' in limits) entries.push(['extra_usage', safeExtraUsage(limits.extra_usage)]);
+  if ('cedar_ember' in limits) entries.push(['cedar_ember', safeResetGrants(limits.cedar_ember)]);
+  if ('juniper_tide' in limits) entries.push(['juniper_tide', safeSessionReset(limits.juniper_tide)]);
+  return {
+    rate_limits_available: response.rate_limits_available,
+    rate_limits: Object.fromEntries(entries.filter(([, value]) => value !== undefined)),
+  };
+}
+
 async function main() {
   let session;
   let timer;
@@ -120,23 +183,7 @@ async function main() {
                  !('rate_limits' in response)) {
         process.exitCode = EXIT.incompatible;
       } else {
-        const safeWindow = (window) => {
-          if (window === null) return null;
-          if (!window || typeof window !== 'object' || Array.isArray(window)) return undefined;
-          return {
-            utilization: typeof window.utilization === 'number' ? window.utilization : null,
-            resets_at: typeof window.resets_at === 'string' && window.resets_at.length <= 64
-              ? window.resets_at : null,
-          };
-        };
-        const limits = response.rate_limits;
-        const safeLimits = limits && typeof limits === 'object' && !Array.isArray(limits)
-          ? Object.fromEntries(['five_hour', 'seven_day'].filter((key) => key in limits)
-            .map((key) => [key, safeWindow(limits[key])]).filter(([, value]) => value !== undefined))
-          : null;
-        process.stdout.write(JSON.stringify({
-          rate_limits_available: response.rate_limits_available, rate_limits: safeLimits,
-        }) + '\n');
+        process.stdout.write(JSON.stringify(sanitizeUsage(response)) + '\n');
       }
       session.close();
       await Promise.race([observed, new Promise((resolve) => setTimeout(resolve, 100))]);

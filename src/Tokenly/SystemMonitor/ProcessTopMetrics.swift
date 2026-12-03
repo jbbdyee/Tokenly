@@ -6,6 +6,9 @@ import Foundation
 /// (nothing is known), while `.available` with `readableCount == 0` means the list was read but no process was readable.
 struct ProcessTopSnapshot: Equatable {
     static let title = "조회 가능한 프로세스 TOP 5"
+    /// Rows the popover lists first; one tap shows up to `expandedRows`.
+    static let collapsedRows = 5
+    static let expandedRows = 10
     static let accessNote = "macOS 권한으로 일부 시스템·다른 사용자 프로세스는 제외될 수 있습니다."
 
     let cpu: [ProcessCPUEntry]
@@ -69,7 +72,7 @@ struct ProcessTopCalculator {
                           timebaseNumer: UInt32, timebaseDenom: UInt32) -> ProcessTopSnapshot {
         let memory = current.entries.sorted {
             $0.footprintBytes == $1.footprintBytes ? $0.pid < $1.pid : $0.footprintBytes > $1.footprintBytes
-        }.prefix(5).map { ProcessMemoryEntry(pid: $0.pid, name: $0.name, footprintBytes: $0.footprintBytes, startTicks: $0.startTicks) }
+        }.prefix(ProcessTopSnapshot.expandedRows).map { ProcessMemoryEntry(pid: $0.pid, name: $0.name, footprintBytes: $0.footprintBytes, startTicks: $0.startTicks) }
 
         var cpu: [ProcessCPUEntry] = []
         let validInterval = previous.map { current.uptimeNanoseconds > $0.uptimeNanoseconds } ?? false
@@ -87,7 +90,8 @@ struct ProcessTopCalculator {
                 cpu.append(ProcessCPUEntry(pid: entry.pid, name: entry.name, percent: percent, startTicks: entry.startTicks))
             }
             cpu.sort { $0.percent == $1.percent ? $0.pid < $1.pid : $0.percent > $1.percent }
-            if cpu.count > 5 { cpu.removeLast(cpu.count - 5) }
+            let limit = ProcessTopSnapshot.expandedRows
+            if cpu.count > limit { cpu.removeLast(cpu.count - limit) }
         }
         return ProcessTopSnapshot(cpu: cpu, memory: Array(memory), cpuHasBaseline: canCalculate,
                                   readableCount: current.entries.count, permissionDeniedCount: current.permissionDeniedCount)

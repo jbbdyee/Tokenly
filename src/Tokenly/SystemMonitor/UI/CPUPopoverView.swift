@@ -112,6 +112,7 @@ struct CPUPopoverView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
     @State private var showsHelp = false
+    @State private var showsAllProcesses = false
     @State private var windowHandle = PopoverWindowHandle()
 
     static let help = "프로세스 CPU 사용률은 코어 1개를 100%로 계산하므로 여러 코어를 쓰면 100%를 넘을 수 있습니다. 위의 전체 CPU 사용률은 모든 코어를 기준으로 계산합니다. 권한에 따라 일부 프로세스는 표시되지 않을 수 있습니다."
@@ -132,8 +133,12 @@ struct CPUPopoverView: View {
         .frame(width: 340)
         .background(.regularMaterial)
         .onAppear { SystemPopoverVisibility.set(.cpu, visible: true, controller: controller, source: "appear") }
-        .onDisappear { SystemPopoverVisibility.set(.cpu, visible: false, controller: controller, source: "disappear") }
+        .onDisappear {
+            showsAllProcesses = false
+            SystemPopoverVisibility.set(.cpu, visible: false, controller: controller, source: "disappear")
+        }
         .background(WindowVisibilityReporter(handle: windowHandle) { visible in
+            if !visible { showsAllProcesses = false } // Each opening starts folded.
             SystemPopoverVisibility.set(.cpu, visible: visible, controller: controller, source: "window")
         })
         .onChange(of: processTop.snapshot) { _, snapshot in
@@ -223,7 +228,8 @@ struct CPUPopoverView: View {
     private var topFive: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 4) {
-                Text("프로세스 TOP 5").font(.system(size: 12, weight: .semibold))
+                Text(SystemWidgetPresentation.processListTitle(expanded: showsAllProcesses, available: cpuCount))
+                    .font(.system(size: 12, weight: .semibold))
                 Button { showsHelp.toggle() } label: {
                     Image(systemName: "info.circle").font(.system(size: 10))
                 }
@@ -244,7 +250,7 @@ struct CPUPopoverView: View {
                 } else if snapshot.cpu.isEmpty {
                     note("표시할 프로세스가 없습니다")
                 } else {
-                    ForEach(SystemWidgetPresentation.cpuTopRows(snapshot.cpu), id: \.pid) { row in
+                    ForEach(SystemWidgetPresentation.cpuTopRows(snapshot.cpu, limit: rowLimit), id: \.pid) { row in
                         HStack(spacing: 8) {
                             ProcessIconView(image: icons.icon(pid: row.pid, startTicks: row.startTicks))
                             Text(row.name).font(.system(size: 12)).lineLimit(1).truncationMode(.middle)
@@ -255,6 +261,7 @@ struct CPUPopoverView: View {
                         }
                         .accessibilityElement(children: .combine)
                     }
+                    ProcessListToggleButton(expanded: $showsAllProcesses, available: snapshot.cpu.count)
                 }
             }
             if showsHelp {
@@ -267,6 +274,38 @@ struct CPUPopoverView: View {
 
     private func note(_ text: String) -> some View {
         Text(text).font(.system(size: 11)).foregroundStyle(.secondary)
+    }
+
+    private var rowLimit: Int {
+        showsAllProcesses ? ProcessTopSnapshot.expandedRows : ProcessTopSnapshot.collapsedRows
+    }
+
+    private var cpuCount: Int {
+        if case .available(let snapshot)? = processTop.snapshot, snapshot.cpuHasBaseline { return snapshot.cpu.count }
+        return 0
+    }
+}
+
+/// "10위까지 ⌄" / "접기 ⌃" under a process list; hidden when there is nothing more to show.
+struct ProcessListToggleButton: View {
+    @Binding var expanded: Bool
+    let available: Int
+
+    var body: some View {
+        if let toggle = SystemWidgetPresentation.processListToggle(expanded: expanded, available: available) {
+            Button { expanded.toggle() } label: {
+                HStack(spacing: 3) {
+                    Text(toggle.title).font(.system(size: 11, weight: .medium))
+                    Image(systemName: toggle.symbol).font(.system(size: 9, weight: .semibold))
+                }
+                .frame(maxWidth: .infinity)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .foregroundStyle(.secondary)
+            .padding(.top, 2)
+            .accessibilityLabel(toggle.accessibilityLabel)
+        }
     }
 }
 
