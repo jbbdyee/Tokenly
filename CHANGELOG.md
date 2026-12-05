@@ -2,9 +2,9 @@
 
 이 문서는 [Keep a Changelog](https://keepachangelog.com/ko/1.1.0/) 형식을 따르고, 버전은 [Semantic Versioning](https://semver.org/lang/ko/)을 따릅니다.
 
-## [0.5.0] - 미출시
+## [0.5.0] - 2026-12-05 (GitHub Release)
 
-빌드 8. 아직 GitHub Release로 배포하지 않았습니다.
+빌드 8. v0.4.1 설치본의 설정·인증과 Claude 조회 기록 파일을 그대로 이어 씁니다. 이전 버전처럼 Apple 공증을 받지 않은 ad-hoc 서명 배포입니다.
 
 ### 추가
 - **Claude 제한 초기화 표시.** Claude 섹션에 「제한 초기화」 줄을 추가했습니다.
