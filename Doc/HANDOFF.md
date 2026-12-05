@@ -1,4 +1,40 @@
-## v0.5.0(8): Claude 제한 초기화·추가 정보, 프로세스 10위 (2026-12-03, 병합·Push 완료, 미출시)
+## v0.5.0(8) 정식 릴리즈 (2026-12-05)
+
+**Git·Release(사용자 승인):**
+- 릴리즈 입력 커밋은 `docs/release-v0.5.0`이다. CHANGELOG 출시일, README의 현재 버전·v0.5.0 상태·주요 기능을 담았다.
+  - `test` 병합 `316f296` → `main` fast-forward → Push.
+- 주석 태그 `v0.5.0` → `316f296`, Push 완료.
+- [GitHub Release v0.5.0](https://github.com/jbbdyee/Tokenly/releases/tag/v0.5.0)을 Latest로 게시했다.
+  - 자산: ZIP 96,201,450바이트와 `.sha256`.
+  - 노트는 `release.sh` 초안에 소개 문장을 더한 것이다.
+
+**빌드:**
+- 깨끗한 복제본 `/private/tmp/tokenly-v050-release-source-20261205`(태그 `v0.5.0`)에서 `TOKENLY_PRESERVE_LAUNCHSERVICES=1 scripts/release.sh --final 0.5.0`으로 빌드했다. 모든 검사를 통과했다.
+  - universal(x86_64·arm64), ad-hoc 서명
+  - Node v24.22.1·SDK 0.3.169 포함
+  - 절대 경로 0건
+  - 해제본 = 서명본
+- 출력: `TokenlyRelease.noindex/0.5.0/`.
+- `Tokenly-0.5.0-macOS-universal.zip` SHA-256: `29ab6767350e9aa48e252b34cf308c9f1f6d2358f8741a08f9823c3f16c8fdee`.
+- 공개 자산을 다시 내려받아 확인했다. 체크섬 OK, 로컬 ZIP과 바이트 동일, 서명 OK, 빌드 8.
+- stage 사본이 정식 ID로 LaunchServices에 등록됐다는 경고는 이전 버전과 같아서 그대로 두었다.
+
+**설치:**
+- 교체 전 백업: `TokenlyRelease.noindex/backup-0.4.1-before-0.5.0-20261205/`(700, 306MB).
+  - v0.4.1 앱
+  - `settings.plist`
+  - Application Support 2곳(`Tokenly`, `io.github.jbbdyee.tokenly`)
+  - 원본과 동일함을 확인했다.
+- v0.4.1을 정상 종료하고, 공개 ZIP 해제본으로 `/Applications/Tokenly.app`을 교체했다. 해제본과 동일하고 서명 OK, 설정 파일 해시는 그대로다.
+- 실행 직후 Claude 직접 조회가 이어졌다: 12:55:20 시도 → 12:55:22 성공(attempts 8851).
+- 설치본에서 새 팝오버 화면은 아직 직접 열어 보지 않았다. 메뉴 막대 앱이라 화면 제어 도구로 열 수 없었다.
+
+**복구 방법:**
+1. Tokenly를 종료하고 `/Applications/Tokenly.app`을 지운다.
+2. 백업 폴더의 `Tokenly.app`을 `/Applications`에 복사한다. [GitHub Release v0.4.1](https://github.com/jbbdyee/Tokenly/releases/tag/v0.4.1) ZIP을 써도 된다.
+3. 필요하면 백업의 `settings.plist`와 Application Support를 복원한다.
+
+## v0.5.0(8): Claude 제한 초기화·추가 정보, 프로세스 10위 (2026-12-03, 2026-12-05 출시)
 
 **Git 반영(사용자 승인):**
 - 브랜치 `feature/claude-usage-extras`(`main` `4b46f2b`에서 분기)에 커밋 3개를 만들었다.
