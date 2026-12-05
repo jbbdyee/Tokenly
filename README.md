@@ -42,7 +42,7 @@ Claude 직접 조회는 Anthropic SDK의 **실험적 usage API**를 사용합니
 5. **시스템 설정 → 개인정보 보호 및 보안**의 아래쪽 **보안** 항목에 Tokenly가 차단되었다는 안내와 함께 나타나는 **그래도 열기**를 누르고, 암호(또는 Touch ID)로 확인한 뒤 한 번 더 **열기**를 누릅니다. macOS 14에서는 Finder에서 앱을 Control-클릭 → **열기**로도 허용할 수 있습니다.
 6. 메뉴 막대에 Tokenly가 나타납니다. Dock에는 나타나지 않는 메뉴 막대 전용 앱입니다.
 
-**이전 버전에서 업데이트:** Tokenly를 종료한 뒤 `/Applications/Tokenly.app`을 새 앱으로 교체합니다. 같은 위치에 교체하면 설정과 Claude Code·AGY 연결이 그대로 유지됩니다(개발자 Mac의 0.2.0 → 0.3.0 설치에서 설정 22개와 연결 상태, 0.3.0 → 0.4.0과 0.4.0 → 0.4.1 설치에서 설정 24개와 Claude·AGY 수신 파일·연결 기록 유지 확인). v0.4.0은 Claude 직접 조회 기록용 폴더 `~/Library/Application Support/io.github.jbbdyee.tokenly/Claude Direct Refresh/`를 새로 만듭니다. v0.4.1은 이 기록을 그대로 이어 쓰며, v0.4.0이 원인 없이 멈춰 둔 기록은 마지막 시도 30분 뒤 한 번 다시 시도합니다.
+**이전 버전에서 업데이트:** Tokenly를 종료한 뒤 `/Applications/Tokenly.app`을 새 앱으로 교체합니다. 같은 위치에 교체하면 설정과 Claude Code·AGY 연결이 그대로 유지됩니다(개발자 Mac의 0.2.0 → 0.3.0 설치에서 설정 22개와 연결 상태, 0.3.0 → 0.4.0, 0.4.0 → 0.4.1 설치에서 설정 24개와 Claude·AGY 수신 파일·연결 기록 유지 확인). v0.4.0은 Claude 직접 조회 기록용 폴더 `~/Library/Application Support/io.github.jbbdyee.tokenly/Claude Direct Refresh/`를 새로 만듭니다. v0.4.1은 이 기록을 그대로 이어 쓰며, v0.4.0이 원인 없이 멈춰 둔 기록은 마지막 시도 30분 뒤 한 번 다시 시도합니다.
 
 이 경고는 Tokenly가 Apple Developer ID로 서명·공증되지 않아 Apple이 앱을 확인할 수 없기 때문에 나옵니다. 위 4–5단계는 macOS의 일반적인 개별 허용 절차이며, 내려받은 이 ZIP으로 새 사용자 계정·다른 Mac에서 직접 확인하지는 않았습니다. macOS 버전과 계정 종류(표준·관리자)에 따라 문구와 인증 단계가 다를 수 있습니다.
 
@@ -298,6 +298,7 @@ xcodebuild가 자동으로 만드는 스킴은 테스트 커버리지를 수집�
 | 최종 빌드 0.2.0 (4)(`release.sh --final 0.2.0`, 2026-10-29) | 깨끗한 `b9089c8` 복제본에서 생성, 전체 자동 테스트 386개 통과, ZIP SHA-256 `8b4c2c27…b34a1`, 해제본 = 서명본. 같은 소스의 0.2.0 (4)로 설치된 0.1.0 (3)을 교체해 설정 유지·Claude 수신·Codex 조회 확인, 설치본 UI는 개발자가 직접 조작해 이상 없음을 확인. 키보드·VoiceOver는 미검증 |
 | v0.4.0 (6) 설치(2026-11-02) | GitHub Release ZIP SHA-256 `73ce37bc…aa814b`가 공개 `.sha256`과 일치. 설치된 v0.3.0 (5)를 같은 경로에서 교체, universal·ad-hoc 서명 검증 통과, 설정 24개·Claude·AGY 연결 기록 유지. 설치본에서 Claude 60초 자동 조회 2회 연속 성공, Codex·Claude·AGY 팝오버 실제 화면 확인. 시스템 팝오버 M1 실기기·장시간 Claude 조회는 미검증 |
 | v0.4.1 (7) 설치(2026-11-04) | GitHub Release ZIP SHA-256 `c93f72a1…8e386e2`가 공개 `.sha256`·로컬 빌드와 일치. v0.4.0 (6)을 백업한 뒤 같은 경로에서 교체, universal·ad-hoc 서명 검증 통과, 설정 파일 그대로. 실행 직후 v0.4.0이 멈춰 둔 Claude 조회 기록이 복구돼 첫 조회가 성공하고 60초 간격으로 이어짐. 실제 메뉴 막대의 `✦` 표시와 AI·RAM 팝오버(펄 화이트·크림 옐로·`· 부족`·별 반짝임·"기타" 범례·RAM % 일치)를 개발자 Mac에서 확인. M1 Mac·장시간 동작은 미검증 |
+| v0.5.0 (8) 설치(2026-12-05) | GitHub Release ZIP SHA-256 `29ab6767…c8fdee`가 공개 `.sha256`·로컬 빌드와 일치. v0.4.1 (7)을 백업한 뒤 같은 경로에서 교체, universal·ad-hoc 서명 검증 통과, 설정 파일 그대로. 실행 직후 Claude 직접 조회 성공 |
 | 다운로드한 ZIP의 Gatekeeper 첫 실행(새 사용자 계정·다른 Mac, G2) | **미검증**(0.1.0~0.4.0 모두) |
 | 재부팅 후 자동 실행 | 미검증 |
 
