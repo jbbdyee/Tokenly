@@ -2,28 +2,28 @@
 
 macOS 메뉴 막대에서 **Codex · Claude Code · Google Antigravity(AGY)** 의 남은 사용 한도를 한눈에 확인하는 SwiftUI 앱입니다. v0.2.0부터 **CPU·RAM·GPU·Disk·배터리** 상태도 메뉴 막대 위젯과 상세 팝오버로 보여 줍니다.
 
-**현재 정식 버전: v0.4.1 (빌드 7)** · 2026-11-04 · [Release](https://github.com/jbbdyee/Tokenly/releases/tag/v0.4.1) · [변경 기록](CHANGELOG.md)
+**현재 정식 버전: v0.5.0 (빌드 8)** · 2026-12-05 · [Release](https://github.com/jbbdyee/Tokenly/releases/tag/v0.5.0) · [변경 기록](CHANGELOG.md)
 
 ## 다운로드
 
-**[Tokenly v0.4.1 내려받기](https://github.com/jbbdyee/Tokenly/releases/tag/v0.4.1)** (최신 정식 Release)
+**[Tokenly v0.5.0 내려받기](https://github.com/jbbdyee/Tokenly/releases/tag/v0.5.0)** (최신 정식 Release)
 
 - macOS 14 Sonoma 이상, **Apple silicon·Intel Mac 공용(universal)** 앱입니다.
-- Release 페이지의 **Assets**에서 `Tokenly-0.4.1-macOS-universal.zip`(과 무결성 확인용 `.sha256`)을 받습니다. 자동으로 붙는 **Source code (zip / tar.gz)** 는 실행할 수 있는 앱이 아닙니다.
+- Release 페이지의 **Assets**에서 `Tokenly-0.5.0-macOS-universal.zip`(과 무결성 확인용 `.sha256`)을 받습니다. 자동으로 붙는 **Source code (zip / tar.gz)** 는 실행할 수 있는 앱이 아닙니다.
 - ZIP을 풀어 나온 `Tokenly.app`을 `/Applications`로 옮긴 뒤 실행합니다. 자세한 절차는 아래 [설치](#설치)에 있습니다.
 - Apple Developer ID 서명과 공증(notarization)을 받지 않은 **ad-hoc 서명** 앱이라, 첫 실행 때 macOS 보안 경고가 나타나고 실행이 막힐 수 있습니다. 시스템 설정에서 이 앱만 허용하면 됩니다.
 - Claude 자동 조회에는 공식 **Claude CLI 설치와 로그인**이 필요합니다([사전 준비](#사전-준비)).
-- 이전 버전: [v0.4.0](https://github.com/jbbdyee/Tokenly/releases/tag/v0.4.0), [v0.3.0](https://github.com/jbbdyee/Tokenly/releases/tag/v0.3.0), [v0.2.0 — System Monitor](https://github.com/jbbdyee/Tokenly/releases/tag/v0.2.0), [v0.1.0 — Developer Preview](https://github.com/jbbdyee/Tokenly/releases/tag/v0.1.0).
+- 이전 버전: [v0.4.1](https://github.com/jbbdyee/Tokenly/releases/tag/v0.4.1), [v0.4.0](https://github.com/jbbdyee/Tokenly/releases/tag/v0.4.0), [v0.3.0](https://github.com/jbbdyee/Tokenly/releases/tag/v0.3.0), [v0.2.0 — System Monitor](https://github.com/jbbdyee/Tokenly/releases/tag/v0.2.0), [v0.1.0 — Developer Preview](https://github.com/jbbdyee/Tokenly/releases/tag/v0.1.0).
 
-## v0.4.1 상태
+## v0.5.0 상태
 
 | 구분 | 내용 |
 |---|---|
-| **구현** | Claude 직접 조회가 일시 오류·절전 뒤에 스스로 다시 시도하고(대기·쿨다운·상한), 멈춘 이유를 팝오버에 표시. AI 한도 경고 디자인 B(크림 옐로·펄 화이트·별 반짝임, Core Animation). RAM 사용량을 `전체 − 비어 있는 메모리 − 캐시된 파일`로 계산하고 "기타" 항목 표시 |
-| **검증됨** | 가짜 subprocess·가짜 SDK로 복구 정책 자동 테스트. 개발자 Mac(16GiB M4)에서 RAM 원시 카운터와 활성 상태 보기 7쌍이 0.06GiB 안에서 일치. 가짜 사용량 테스트 앱에서 경고 디자인·반짝임·동작 줄이기·RAM 범례 화면과 Release CPU(반짝임 중 평균 0.7%) 확인. 출시 후 설치본에서 실제 메뉴 막대와 AI·RAM 팝오버, v0.4.0 정지 기록의 자동 복구 확인 |
-| **미검증** | **M1 Mac에서의 RAM 계산 결과**. 일부 Claude SDK 오류 형태와 장시간 자동 복구 동작. 다른 Mac(클린 설치·Intel)의 Claude CLI/SDK 호환성. 다운로드한 ZIP을 새 사용자 계정·다른 Mac에서 처음 여는 Gatekeeper 절차 |
+| **구현** | Claude 「제한 초기화」(남은 횟수·사용 기한·세션 초기화 가능 시각, 표시만 하고 사용하지 않음), 모델별 7일 한도(Opus·Sonnet), 「추가 사용량」 켜짐·월 한도 %. CPU·RAM 팝오버 프로세스 목록 「10위까지」 펼치기. Claude 「마지막 조회」 문구와 수동 새로고침 실패 표시 |
+| **검증됨** | 자동 테스트(XCTest 488개, helper Node 21개). 가짜 데이터로 그린 화면에서 제한 초기화 있음·없음·정보 없음, 추가 사용량, 프로세스 목록 접힘·펼침 확인 |
+| **미검증** | **실제 제한 초기화를 받은 계정의 응답 모양**(개발자 계정은 현재 비어 있음). 추가 사용량 금액 단위(그래서 금액은 표시하지 않음). v0.4.1의 미검증 항목(M1 RAM, 장시간 Claude 자동 복구, 다른 Mac의 Gatekeeper 첫 실행)은 그대로 |
 
-Claude 직접 조회는 Anthropic SDK의 **실험적 usage API**를 사용합니다. 공식 최소 호출 간격이 정해져 있지 않으므로 v0.4.1은 실패를 종류별로 나눠 일정 횟수까지만 다시 시도하고, 인증·권한·안전 문제는 멈춘 뒤 이유를 보여 줍니다. 장시간 운영 결과는 아직 확정하지 않았습니다.
+Claude 직접 조회는 Anthropic SDK의 **실험적 usage API**를 사용합니다. 제한 초기화·추가 사용량은 이 API 응답에 들어 있지만 공식 문서에 없는 항목이라, Claude CLI 업데이트에 따라 사라지거나 모양이 바뀔 수 있습니다. 응답에 없으면 "정보 없음"으로 표시하고 값을 지어내지 않습니다.
 
 ## 요구 사항
 
@@ -33,10 +33,10 @@ Claude 직접 조회는 Anthropic SDK의 **실험적 usage API**를 사용합니
 
 ## 설치
 
-[v0.4.1 Release](https://github.com/jbbdyee/Tokenly/releases/tag/v0.4.1)의 ZIP 기준입니다. 소스에서 직접 만들려면 [빌드와 테스트](#빌드와-테스트)를 참고하세요.
+[v0.5.0 Release](https://github.com/jbbdyee/Tokenly/releases/tag/v0.5.0)의 ZIP 기준입니다. 소스에서 직접 만들려면 [빌드와 테스트](#빌드와-테스트)를 참고하세요.
 
-1. [v0.4.1 Release 페이지](https://github.com/jbbdyee/Tokenly/releases/tag/v0.4.1)의 **Assets**에서 `Tokenly-0.4.1-macOS-universal.zip`과 `Tokenly-0.4.1-macOS-universal.zip.sha256`을 받습니다.
-2. (권장) 무결성 확인: 두 파일이 있는 폴더에서 `shasum -a 256 -c Tokenly-0.4.1-macOS-universal.zip.sha256` → `OK`가 나와야 합니다.
+1. [v0.5.0 Release 페이지](https://github.com/jbbdyee/Tokenly/releases/tag/v0.5.0)의 **Assets**에서 `Tokenly-0.5.0-macOS-universal.zip`과 `Tokenly-0.5.0-macOS-universal.zip.sha256`을 받습니다.
+2. (권장) 무결성 확인: 두 파일이 있는 폴더에서 `shasum -a 256 -c Tokenly-0.5.0-macOS-universal.zip.sha256` → `OK`가 나와야 합니다.
 3. ZIP을 열어 나온 `Tokenly.app`을 **응용 프로그램(`/Applications`) 폴더로 옮깁니다.** 다운로드 폴더에서 바로 실행하면 macOS가 임시 위치에서 실행해 자동 실행·CLI 연결이 동작하지 않습니다.
 4. `Tokenly.app`을 엽니다. 처음에는 "확인되지 않은 개발자" 또는 "Apple이 악성 소프트웨어가 없음을 확인할 수 없음" 경고가 나오고 열리지 않습니다. **완료**(또는 취소)를 누릅니다.
 5. **시스템 설정 → 개인정보 보호 및 보안**의 아래쪽 **보안** 항목에 Tokenly가 차단되었다는 안내와 함께 나타나는 **그래도 열기**를 누르고, 암호(또는 Touch ID)로 확인한 뒤 한 번 더 **열기**를 누릅니다. macOS 14에서는 Finder에서 앱을 Control-클릭 → **열기**로도 허용할 수 있습니다.
@@ -163,16 +163,17 @@ v0.3.0부터 Codex의 `마지막 갱신 시간`은 **Tokenly의 마지막 성공
 
 ## 주요 기능
 
-v0.4.1 정식 버전 기준입니다.
+v0.5.0 정식 버전 기준입니다.
 
 | 기능 | 동작 | 상태 |
 |---|---|---|
 | Codex 사용량 | 공식 `codex app-server`로 5시간·7일 한도와 재설정 권한 조회, 1분 조건 검사(실패 뒤 5분) | v0.3.0부터, 실사용 확인 |
 | Claude 사용량 | 5시간·7일 한도를 Claude Agent SDK로 직접 조회, 성공 후 최소 60초 자동 갱신, 일시 오류 뒤 자동 재시도와 정지 사유 표시. **공식 Claude CLI 설치·로그인 필요** | v0.4.0 신규, v0.4.1 복구 정책. 장시간 안정성 미확정 |
+| Claude 제한 초기화·추가 정보 | 「제한 초기화」 남은 횟수·기한(표시만), 모델별 7일 한도, 「추가 사용량」 켜짐·% | v0.5.0 신규, 자동 테스트·가짜 데이터 화면 확인. 실제 초기화 응답 미검증 |
 | AI 한도 경고 | 20% 초과~50% 크림 옐로, 20% 이하 펄 화이트와 별 반짝임·`✦ N% 남음 · 부족` | v0.4.1 신규, 개발자 Mac 실제 팝오버에서 확인 |
 | Claude statusLine 대체 | 직접 조회 불가·실패 시 statusLine 수신값과 마지막 성공값 표시 | v0.1.0부터 유지 |
 | Google Antigravity 사용량 | 공식 AGY CLI `/usage`를 5분 조건으로 직접 조회, 실패 시 statusLine 대체 | v0.3.0부터 |
-| 시스템 모니터 | CPU·RAM·GPU(실험적, 기본 꺼짐)·Disk·Battery 메뉴 막대 위젯과 상세 팝오버 | v0.2.0부터 |
+| 시스템 모니터 | CPU·RAM·GPU(실험적, 기본 꺼짐)·Disk·Battery 메뉴 막대 위젯과 상세 팝오버. CPU·RAM 프로세스 TOP 5를 「10위까지」로 펼침 | v0.2.0부터, 프로세스 10위는 v0.5.0 |
 | 팝오버 중첩 방지 | 다른 메뉴 막대 항목을 열면 이전 Tokenly 팝오버를 닫음 | v0.4.0 신규, 자동 테스트 통과, M1 실기기 미검증 |
 
 세부 기능:
