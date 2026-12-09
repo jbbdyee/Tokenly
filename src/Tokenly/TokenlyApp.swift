@@ -46,7 +46,7 @@ struct TokenlyApp: App {
             .antigravity: AGYCombinedProvider(),
             .openAIAPI: OpenAIAPIUsageProvider()
         ]))
-#elseif TOKENLY_CLAUDE_PRODUCT_CANDIDATE
+#else
         let claudeProvider: any ExternalUsageProvider = ClaudeProductConfiguration.makeProvider()
             ?? ClaudeSubscriptionProvider()
         _externalStore = StateObject(wrappedValue: ExternalProviderStore(displaySettings: display,
@@ -55,8 +55,6 @@ struct TokenlyApp: App {
             .antigravity: AGYCombinedProvider(),
             .openAIAPI: OpenAIAPIUsageProvider()
         ]))
-#else
-        _externalStore = StateObject(wrappedValue: ExternalProviderStore(displaySettings: display))
 #endif
         _systemWidgets = StateObject(wrappedValue: SystemWidgetController(store: SystemMonitorStore(),
                                                                           processTop: ProcessTopStore()))
@@ -89,12 +87,10 @@ struct TokenlyApp: App {
                             (ClaudeDevelopmentConfiguration.isEnabled && displaySettings.showsClaude) {
                             externalStore.start()
                         }
-#elseif TOKENLY_CLAUDE_PRODUCT_CANDIDATE
+#else
                         if displaySettings.showsAGY || displaySettings.showsClaude {
                             externalStore.start()
                         }
-#else
-                        if displaySettings.showsAGY { externalStore.start() }
 #endif
                         quitMenu.install()
                     }
