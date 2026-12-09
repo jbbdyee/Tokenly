@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -51,7 +51,7 @@ test('Retry-After is read as bounded whole seconds from seconds or an HTTP date'
 });
 
 // Runs the real helper against a fake SDK package; no Claude CLI, account or network is used.
-function runWithFakeSDK(mode) {
+function runWithFakeSDK(mode, extraEnv = {}) {
   const root = mkdtempSync(join(tmpdir(), 'tokenly-helper-errors-'));
   try {
     copyFileSync(source, join(root, 'claude-usage-helper.mjs'));
@@ -60,9 +60,14 @@ function runWithFakeSDK(mode) {
     writeFileSync(join(sdk, 'package.json'),
       '{"name":"@anthropic-ai/claude-agent-sdk","version":"0.3.169","type":"module","exports":"./sdk.mjs"}');
     writeFileSync(join(sdk, 'sdk.mjs'), `
-      export function query() {
+      import { readdirSync, writeFileSync } from 'node:fs';
+      export function query(args) {
         const fail = () => {
           const mode = process.env.FAKE_SDK_MODE;
+          if (mode === 'record') {
+            const cwd = args?.options?.cwd;
+            writeFileSync(process.env.FAKE_SDK_RECORD, JSON.stringify({ cwd, entries: cwd ? readdirSync(cwd) : null }));
+          }
           if (mode === 'network') {
             const error = new TypeError('fetch failed');
             error.cause = Object.assign(new Error('getaddrinfo ENOTFOUND private.example token=abc'), { code: 'ENOTFOUND' });
@@ -83,7 +88,7 @@ function runWithFakeSDK(mode) {
         };
       }`);
     return spawnSync(process.execPath, [join(root, 'claude-usage-helper.mjs'), '/usr/bin/true'],
-      { env: { ...process.env, FAKE_SDK_MODE: mode }, timeout: 10000 });
+      { env: { ...process.env, FAKE_SDK_MODE: mode, ...extraEnv }, timeout: 10000 });
   } finally { rmSync(root, { recursive: true, force: true }); }
 }
 
@@ -104,4 +109,21 @@ test('helper process exit codes and output stay minimal for each failure class',
     assert.ok(!result.stdout.toString().includes('token'));
     assert.ok(!result.stdout.toString().includes('private.example'));
   }
+});
+
+test('the Claude CLI runs in an empty folder of its own that is removed afterwards', () => {
+  // The CLI lists every file under its working directory at start-up; Tokenly's own is "/".
+  const recordDir = mkdtempSync(join(tmpdir(), 'tokenly-helper-cwd-'));
+  try {
+    const record = join(recordDir, 'record.json');
+    const result = runWithFakeSDK('record', { FAKE_SDK_RECORD: record });
+    assert.equal(result.status, EXIT.failed);
+    const { cwd, entries } = JSON.parse(readFileSync(record, 'utf8'));
+    assert.equal(typeof cwd, 'string');
+    assert.notEqual(cwd, '/');
+    assert.ok(cwd.includes('tokenly-claude-usage-'), cwd);
+    assert.deepEqual(entries, []);
+    assert.equal(existsSync(cwd), false, 'removed after the helper exits');
+    assert.equal(readdirSync(tmpdir()).includes(cwd.split('/').pop()), false);
+  } finally { rmSync(recordDir, { recursive: true, force: true }); }
 });

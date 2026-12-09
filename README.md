@@ -2,24 +2,24 @@
 
 macOS 메뉴 막대에서 **Codex · Claude Code · Google Antigravity(AGY)** 의 남은 사용 한도를 한눈에 확인하는 SwiftUI 앱입니다. v0.2.0부터 **CPU·RAM·GPU·Disk·배터리** 상태도 메뉴 막대 위젯과 상세 팝오버로 보여 줍니다.
 
-**현재 정식 버전: v0.5.0 (빌드 8)** · 2026-12-05 · [Release](https://github.com/jbbdyee/Tokenly/releases/tag/v0.5.0) · [변경 기록](CHANGELOG.md)
+**현재 정식 버전: v0.5.1 (빌드 9)** · 2026-12-09 · [Release](https://github.com/jbbdyee/Tokenly/releases/tag/v0.5.1) · [변경 기록](CHANGELOG.md)
 
 ## 다운로드
 
-**[Tokenly v0.5.0 내려받기](https://github.com/jbbdyee/Tokenly/releases/tag/v0.5.0)** (최신 정식 Release)
+**[Tokenly v0.5.1 내려받기](https://github.com/jbbdyee/Tokenly/releases/tag/v0.5.1)** (최신 정식 Release)
 
 - macOS 14 Sonoma 이상, **Apple silicon·Intel Mac 공용(universal)** 앱입니다.
-- Release 페이지의 **Assets**에서 `Tokenly-0.5.0-macOS-universal.zip`(과 무결성 확인용 `.sha256`)을 받습니다. 자동으로 붙는 **Source code (zip / tar.gz)** 는 실행할 수 있는 앱이 아닙니다.
+- Release 페이지의 **Assets**에서 `Tokenly-0.5.1-macOS-universal.zip`(과 무결성 확인용 `.sha256`)을 받습니다. 자동으로 붙는 **Source code (zip / tar.gz)** 는 실행할 수 있는 앱이 아닙니다.
 - ZIP을 풀어 나온 `Tokenly.app`을 `/Applications`로 옮긴 뒤 실행합니다. 자세한 절차는 아래 [설치](#설치)에 있습니다.
 - Apple Developer ID 서명과 공증(notarization)을 받지 않은 **ad-hoc 서명** 앱이라, 첫 실행 때 macOS 보안 경고가 나타나고 실행이 막힐 수 있습니다. 시스템 설정에서 이 앱만 허용하면 됩니다.
 - Claude 자동 조회에는 공식 **Claude CLI 설치와 로그인**이 필요합니다([사전 준비](#사전-준비)).
-- 이전 버전: [v0.4.1](https://github.com/jbbdyee/Tokenly/releases/tag/v0.4.1), [v0.4.0](https://github.com/jbbdyee/Tokenly/releases/tag/v0.4.0), [v0.3.0](https://github.com/jbbdyee/Tokenly/releases/tag/v0.3.0), [v0.2.0 — System Monitor](https://github.com/jbbdyee/Tokenly/releases/tag/v0.2.0), [v0.1.0 — Developer Preview](https://github.com/jbbdyee/Tokenly/releases/tag/v0.1.0).
+- 이전 버전: [v0.5.0](https://github.com/jbbdyee/Tokenly/releases/tag/v0.5.0), [v0.4.1](https://github.com/jbbdyee/Tokenly/releases/tag/v0.4.1), [v0.4.0](https://github.com/jbbdyee/Tokenly/releases/tag/v0.4.0), [v0.3.0](https://github.com/jbbdyee/Tokenly/releases/tag/v0.3.0), [v0.2.0 — System Monitor](https://github.com/jbbdyee/Tokenly/releases/tag/v0.2.0), [v0.1.0 — Developer Preview](https://github.com/jbbdyee/Tokenly/releases/tag/v0.1.0).
 
-## v0.5.0 상태
+## v0.5.0 상태 (v0.5.1 포함)
 
 | 구분 | 내용 |
 |---|---|
-| **구현** | Claude 「제한 초기화」(남은 횟수·사용 기한·세션 초기화 가능 시각, 표시만 하고 사용하지 않음), 모델별 7일 한도(Opus·Sonnet), 「추가 사용량」 켜짐·월 한도 %. CPU·RAM 팝오버 프로세스 목록 「10위까지」 펼치기. Claude 「마지막 조회」 문구와 수동 새로고침 실패 표시 |
+| **구현** | Claude 「제한 초기화」(남은 횟수·사용 기한·세션 초기화 가능 시각, 표시만 하고 사용하지 않음), 모델별 7일 한도(Opus·Sonnet), 「추가 사용량」 켜짐·월 한도 %. CPU·RAM 팝오버 프로세스 목록 「10위까지」 펼치기. Claude 「마지막 조회」 문구와 수동 새로고침 실패 표시. v0.5.1: Claude 조회 때마다 디스크 전체를 훑던 문제 수정(조회 1회 CPU 약 6.7초 → 0.5초) |
 | **검증됨** | 자동 테스트(XCTest 488개, helper Node 21개). 가짜 데이터로 그린 화면에서 제한 초기화 있음·없음·정보 없음, 추가 사용량, 프로세스 목록 접힘·펼침 확인 |
 | **미검증** | **실제 제한 초기화를 받은 계정의 응답 모양**(개발자 계정은 현재 비어 있음). 추가 사용량 금액 단위(그래서 금액은 표시하지 않음). v0.4.1의 미검증 항목(M1 RAM, 장시간 Claude 자동 복구, 다른 Mac의 Gatekeeper 첫 실행)은 그대로 |
 
@@ -33,10 +33,10 @@ Claude 직접 조회는 Anthropic SDK의 **실험적 usage API**를 사용합니
 
 ## 설치
 
-[v0.5.0 Release](https://github.com/jbbdyee/Tokenly/releases/tag/v0.5.0)의 ZIP 기준입니다. 소스에서 직접 만들려면 [빌드와 테스트](#빌드와-테스트)를 참고하세요.
+[v0.5.1 Release](https://github.com/jbbdyee/Tokenly/releases/tag/v0.5.1)의 ZIP 기준입니다. 소스에서 직접 만들려면 [빌드와 테스트](#빌드와-테스트)를 참고하세요.
 
-1. [v0.5.0 Release 페이지](https://github.com/jbbdyee/Tokenly/releases/tag/v0.5.0)의 **Assets**에서 `Tokenly-0.5.0-macOS-universal.zip`과 `Tokenly-0.5.0-macOS-universal.zip.sha256`을 받습니다.
-2. (권장) 무결성 확인: 두 파일이 있는 폴더에서 `shasum -a 256 -c Tokenly-0.5.0-macOS-universal.zip.sha256` → `OK`가 나와야 합니다.
+1. [v0.5.1 Release 페이지](https://github.com/jbbdyee/Tokenly/releases/tag/v0.5.1)의 **Assets**에서 `Tokenly-0.5.1-macOS-universal.zip`과 `Tokenly-0.5.1-macOS-universal.zip.sha256`을 받습니다.
+2. (권장) 무결성 확인: 두 파일이 있는 폴더에서 `shasum -a 256 -c Tokenly-0.5.1-macOS-universal.zip.sha256` → `OK`가 나와야 합니다.
 3. ZIP을 열어 나온 `Tokenly.app`을 **응용 프로그램(`/Applications`) 폴더로 옮깁니다.** 다운로드 폴더에서 바로 실행하면 macOS가 임시 위치에서 실행해 자동 실행·CLI 연결이 동작하지 않습니다.
 4. `Tokenly.app`을 엽니다. 처음에는 "확인되지 않은 개발자" 또는 "Apple이 악성 소프트웨어가 없음을 확인할 수 없음" 경고가 나오고 열리지 않습니다. **완료**(또는 취소)를 누릅니다.
 5. **시스템 설정 → 개인정보 보호 및 보안**의 아래쪽 **보안** 항목에 Tokenly가 차단되었다는 안내와 함께 나타나는 **그래도 열기**를 누르고, 암호(또는 Touch ID)로 확인한 뒤 한 번 더 **열기**를 누릅니다. macOS 14에서는 Finder에서 앱을 Control-클릭 → **열기**로도 허용할 수 있습니다.
@@ -163,7 +163,7 @@ v0.3.0부터 Codex의 `마지막 갱신 시간`은 **Tokenly의 마지막 성공
 
 ## 주요 기능
 
-v0.5.0 정식 버전 기준입니다.
+v0.5.1 정식 버전 기준입니다.
 
 | 기능 | 동작 | 상태 |
 |---|---|---|

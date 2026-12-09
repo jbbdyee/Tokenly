@@ -1,6 +1,8 @@
 // SDK usage bridge. The app's build route and refresh gate decide when account access is allowed.
 // stdout is one minimal JSON object on success; never print SDK errors or raw responses.
-import { readFileSync, realpathSync } from 'node:fs';
+import { mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 export const EXIT = { unavailable: 20, unexpectedMessage: 21, failed: 22, incompatible: 23,
                       authentication: 24, permission: 25, rateLimited: 26, network: 27 };
@@ -136,6 +138,7 @@ export function sanitizeUsage(response) {
 async function main() {
   let session;
   let timer;
+  let workDir;
   let messageSeen = false;
   try {
     const cliPath = process.argv[2];
@@ -150,8 +153,12 @@ async function main() {
       for (const key of ['CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC', 'ANTHROPIC_API_KEY',
                          'ANTHROPIC_AUTH_TOKEN', 'CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_BASE_URL']) delete childEnv[key];
       async function* noMessages() { await new Promise(() => {}); }
+      // The CLI lists every file under its working directory when a session starts. Tokenly is started
+      // with "/" as its working directory, so without this each query walked the whole disk with ripgrep
+      // (about 6 s of CPU per minute on the developer Mac). An empty folder of its own keeps that walk empty.
+      workDir = mkdtempSync(join(tmpdir(), 'tokenly-claude-usage-'));
       session = query({ prompt: noMessages(), options: {
-        pathToClaudeCodeExecutable: cliPath,
+        pathToClaudeCodeExecutable: cliPath, cwd: workDir,
         env: childEnv, settingSources: [], strictMcpConfig: true,
         persistSession: false, tools: [], promptSuggestions: false,
       } });
@@ -199,6 +206,7 @@ async function main() {
   } finally {
     if (timer) clearTimeout(timer);
     session?.close();
+    if (workDir) { try { rmSync(workDir, { recursive: true, force: true }); } catch {} }
   }
 }
 

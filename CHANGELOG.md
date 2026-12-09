@@ -2,6 +2,21 @@
 
 이 문서는 [Keep a Changelog](https://keepachangelog.com/ko/1.1.0/) 형식을 따르고, 버전은 [Semantic Versioning](https://semver.org/lang/ko/)을 따릅니다.
 
+## [0.5.1] - 2026-12-09 (GitHub Release)
+
+빌드 9. v0.5.0 설치본의 설정과 기록을 그대로 이어 씁니다. ad-hoc 서명 배포입니다.
+
+### 수정
+- **Claude 조회 때마다 디스크 전체를 훑던 문제.**
+  - 원인: Tokenly는 디스크 최상위(`/`)를 작업 폴더로 실행되고, Claude CLI는 세션을 시작할 때 작업 폴더 아래 파일 목록을 만듭니다. 그래서 60초마다 `rg --files --hidden /`가 디스크 전체를 훑었습니다.
+  - 수정: helper가 조회마다 빈 임시 폴더를 만들어 그 안에서 CLI를 실행하고, 끝나면 지웁니다. 조회 간격과 결과는 같습니다.
+  - 개발자 Mac 측정: 수정 전 10분 동안 Tokenly와 자식 프로세스의 CPU 시간이 약 71초였고(한 코어 평균 약 12%), 그중 `rg`가 54.9초였습니다. 수정 후 조회 1회는 약 0.5초로, 수정 전 약 6.7초에서 줄었습니다.
+
+### 검증 범위
+- helper Node 22개, XCTest 제품 488개·개발 설정 492개, Release·fixture 빌드 통과(`scripts/test-all.sh`).
+- 실제 Claude CLI로 수정한 helper를 1회 실행했습니다. 조회 성공, `rg` 미관측, 임시 폴더 삭제를 확인했습니다.
+- 개발용 `scripts/test-all.sh`를 추가했습니다(앱 동작 변화 없음).
+
 ## [0.5.0] - 2026-12-05 (GitHub Release)
 
 빌드 8. v0.4.1 설치본의 설정·인증과 Claude 조회 기록 파일을 그대로 이어 씁니다. 이전 버전처럼 Apple 공증을 받지 않은 ad-hoc 서명 배포입니다.
