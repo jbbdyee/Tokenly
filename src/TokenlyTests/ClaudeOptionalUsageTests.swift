@@ -820,207 +820,6 @@ final class ClaudeOptionalUsageTests: XCTestCase {
         XCTAssertEqual(status.lastErrorKind, .unknown)
     }
 
-#if TOKENLY_CLAUDE_DEV
-    @MainActor
-    func testSecondAttemptSchedulesOnlyAfterDirectSuccess() {
-        let direct = ExternalUsageSnapshot(metrics: .quotas([]), fetchedAt: Date(),
-                                           source: .directCLI, sourceTimes: [.directCLI: Date()])
-        XCTAssertTrue(ExternalProviderStore.shouldScheduleSecondClaudeAttempt(.success(direct)))
-        let feed = status(Date())
-        XCTAssertFalse(ExternalProviderStore.shouldScheduleSecondClaudeAttempt(.success(feed)))
-        XCTAssertFalse(ExternalProviderStore.shouldScheduleSecondClaudeAttempt(
-            .failure(.connection, previous: direct)))
-    }
-
-    @MainActor
-    func testDevelopmentDefaultsShowOnlyClaudeWithoutWritingProductionDomain() {
-        let name = "tokenly.claude.mock.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: name)!
-        defer { defaults.removePersistentDomain(forName: name) }
-        let settings = ProviderDisplaySettings(defaults: defaults,
-                                               defaultCodexVisible: false,
-                                               defaultClaudeVisible: true)
-        XCTAssertFalse(settings.showsCodex)
-        XCTAssertFalse(settings.showsAGY)
-        XCTAssertTrue(settings.showsClaude)
-    }
-
-    func testDevelopmentMockRequiresSafeProcessAndFeedPaths() {
-        let unsafe = ClaudeDevelopmentConfiguration.makeProvider(environment: [
-            "TOKENLY_CLAUDE_DEV_ENABLE": "1", "TOKENLY_CLAUDE_DEV_MOCK": "1",
-            "TOKENLY_CLAUDE_DEV_NODE": "/opt/homebrew/bin/node",
-            "TOKENLY_CLAUDE_DEV_HELPER": "/private/tmp/tokenly-claude-dev-mock-1/helper.sh",
-            "TOKENLY_CLAUDE_DEV_CLI": "/opt/homebrew/bin/claude",
-            "TOKENLY_CLAUDE_DEV_STATUSLINE": "/private/tmp/tokenly-claude-dev-mock-1/feed.json",
-        ])
-        if case .statusLineOnly = unsafe.route {} else { XCTFail("unsafe mock paths must be disabled") }
-        let safe = ClaudeDevelopmentConfiguration.makeProvider(environment: [
-            "TOKENLY_CLAUDE_DEV_ENABLE": "1", "TOKENLY_CLAUDE_DEV_MOCK": "1",
-            "TOKENLY_CLAUDE_DEV_NODE": "/bin/sh",
-            "TOKENLY_CLAUDE_DEV_HELPER": "/private/tmp/tokenly-claude-dev-mock-1/helper.sh",
-            "TOKENLY_CLAUDE_DEV_CLI": "/usr/bin/true",
-            "TOKENLY_CLAUDE_DEV_STATUSLINE": "/private/tmp/tokenly-claude-dev-mock-1/feed.json",
-        ])
-        if case .experimentalDirect = safe.route {} else { XCTFail("safe mock route should connect") }
-        let wrongFixtureRoot = ClaudeDevelopmentConfiguration.makeProvider(environment: [
-            "TOKENLY_CLAUDE_DEV_ENABLE": "1", "TOKENLY_CLAUDE_DEV_MOCK": "1",
-            "TOKENLY_CLAUDE_DEV_NODE": "/bin/sh",
-            "TOKENLY_CLAUDE_DEV_HELPER": "/private/tmp/tokenly-claude-ui-mock-1/helper.sh",
-            "TOKENLY_CLAUDE_DEV_CLI": "/usr/bin/true",
-            "TOKENLY_CLAUDE_DEV_STATUSLINE": "/private/tmp/tokenly-claude-ui-mock-1/feed.json",
-        ])
-        if case .statusLineOnly = wrongFixtureRoot.route {} else {
-            XCTFail("mock helper outside the approved prefix must not run")
-        }
-    }
-
-    @MainActor
-    func testPortableDevelopmentIntervalDefaultsAndRequiresExplicitRealOptIn() {
-        let domain = "tokenly.claude.interval.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: domain)!
-        defer { defaults.removePersistentDomain(forName: domain) }
-        let settings = ProviderDisplaySettings(defaults: defaults)
-        XCTAssertEqual(settings.claudeRefreshSeconds, 300)
-        settings.claudeRefreshSeconds = 60
-        XCTAssertEqual(ProviderDisplaySettings(defaults: defaults).claudeRefreshSeconds, 60)
-        let id = ClaudeDevelopmentConfiguration.portableBundleID
-        XCTAssertEqual(ClaudeDevelopmentConfiguration.refreshInterval(selected: 60, bundleID: id,
-            environment: [:]), 300)
-        XCTAssertEqual(ClaudeDevelopmentConfiguration.refreshInterval(selected: 60, bundleID: id,
-            environment: ["TOKENLY_CLAUDE_DEV_MOCK": "1"]), 60)
-        XCTAssertEqual(ClaudeDevelopmentConfiguration.refreshInterval(selected: 60, bundleID: id,
-            environment: ["TOKENLY_CLAUDE_DEV_ALLOW_60": "1"]), 60)
-        XCTAssertEqual(ClaudeDevelopmentConfiguration.refreshInterval(selected: 60,
-            bundleID: "io.github.jbbdyee.tokenly", environment: ["TOKENLY_CLAUDE_DEV_ALLOW_60": "1"]), 300)
-        XCTAssertEqual(ClaudeDevelopmentConfiguration.refreshInterval(selected: 300, bundleID: id,
-            environment: ["TOKENLY_CLAUDE_DEV_ALLOW_60": "1"]), 300)
-        let mockID = ClaudeDevelopmentConfiguration.mockSixtyBundleID
-        XCTAssertEqual(ClaudeDevelopmentConfiguration.refreshInterval(selected: 300, bundleID: mockID,
-            environment: ["TOKENLY_CLAUDE_DEV_MOCK": "1", "TOKENLY_CLAUDE_DEV_MOCK_SIXTY": "1"]), 60)
-        XCTAssertEqual(ClaudeDevelopmentConfiguration.refreshInterval(selected: 300, bundleID: mockID,
-            environment: ["TOKENLY_CLAUDE_DEV_MOCK_SIXTY": "1"]), 300)
-        XCTAssertEqual(ClaudeDevelopmentConfiguration.refreshInterval(selected: 300, bundleID: id,
-            environment: ["TOKENLY_CLAUDE_DEV_MOCK": "1", "TOKENLY_CLAUDE_DEV_MOCK_SIXTY": "1"]), 300)
-        let realThreeID = ClaudeDevelopmentConfiguration.realThreeBundleID
-        XCTAssertEqual(ClaudeDevelopmentConfiguration.refreshInterval(selected: 300, bundleID: realThreeID,
-            environment: ["TOKENLY_CLAUDE_DEV_REAL_THREE": "1"]), 60)
-        XCTAssertEqual(ClaudeDevelopmentConfiguration.refreshInterval(selected: 300, bundleID: realThreeID,
-            environment: [:]), 300)
-        XCTAssertFalse(ClaudeDevelopmentConfiguration.bundledRouteAllowed(environment: [
-            "TOKENLY_CLAUDE_DEV_BUNDLED_ENABLE": "1", "TOKENLY_CLAUDE_DEV_MOCK": "1"], bundleID: id))
-        XCTAssertTrue(ClaudeDevelopmentConfiguration.bundledRouteAllowed(environment: [
-            "TOKENLY_CLAUDE_DEV_BUNDLED_ENABLE": "1"], bundleID: id))
-        XCTAssertEqual(ExternalProviderStore(displaySettings: settings, automaticTickInterval: 60)
-            .automaticTickInterval, 60)
-    }
-
-    func testMockSixtyTwoAttemptBudgetSurvivesRestartAndBlocksThirdCall() async throws {
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("tokenly-claude-mock-sixty-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let file = directory.appendingPathComponent("checkpoint.json")
-        let start = Date(timeIntervalSince1970: 1_800_000_000)
-        let first = ClaudeDirectRefreshGate(maxAttempts: 2, stopOnFailure: true,
-            successInterval: 60, reservationDirectory: directory, checkpointURL: file)
-        await assertBegin(first, at: start, expected: true)
-        await first.finish(error: nil, at: start)
-        await assertBegin(first, at: start.addingTimeInterval(59), expected: false)
-        await assertBegin(first, at: start.addingTimeInterval(60), expected: true)
-        await first.finish(error: nil, at: start.addingTimeInterval(60))
-        await assertBegin(first, at: start.addingTimeInterval(120), expected: false)
-        let restarted = ClaudeDirectRefreshGate(maxAttempts: 2, stopOnFailure: true,
-            successInterval: 60, reservationDirectory: directory, checkpointURL: file)
-        await assertBegin(restarted, at: start.addingTimeInterval(3_600), expected: false)
-        XCTAssertTrue(FileManager.default.fileExists(atPath: directory.appendingPathComponent("attempt-1.reserved").path))
-        XCTAssertTrue(FileManager.default.fileExists(atPath: directory.appendingPathComponent("attempt-2.reserved").path))
-    }
-
-    func testRealThreeTrialRequiresSixtySecondsAndBlocksFourthAfterRestart() async throws {
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("tokenly-claude-real-three-gate-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let file = directory.appendingPathComponent("checkpoint.json")
-        let start = Date(timeIntervalSince1970: 1_800_000_000)
-        let gate = ClaudeDirectRefreshGate(maxAttempts: 3, stopOnFailure: true,
-            successInterval: 60, reservationDirectory: directory, checkpointURL: file)
-        await assertBegin(gate, at: start, expected: true)
-        await gate.finish(error: nil, at: start)
-        await assertBegin(gate, at: start.addingTimeInterval(59), expected: false)
-        await assertBegin(gate, at: start.addingTimeInterval(60), expected: true)
-        await gate.finish(error: nil, at: start.addingTimeInterval(60))
-        await assertBegin(gate, at: start.addingTimeInterval(119), expected: false)
-        await assertBegin(gate, at: start.addingTimeInterval(120), expected: true)
-        await gate.finish(error: nil, at: start.addingTimeInterval(120))
-        await assertBegin(gate, at: start.addingTimeInterval(180), expected: false)
-        let restarted = ClaudeDirectRefreshGate(maxAttempts: 3, stopOnFailure: true,
-            successInterval: 60, reservationDirectory: directory, checkpointURL: file)
-        await assertBegin(restarted, at: start.addingTimeInterval(86_400), expected: false)
-        for attempt in 1...3 {
-            XCTAssertTrue(FileManager.default.fileExists(atPath: directory
-                .appendingPathComponent("attempt-\(attempt).reserved").path))
-        }
-    }
-
-    func testRealThreeTrialStopsAfterFirstFailureAndCannotRestart() async throws {
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("tokenly-claude-real-three-failure-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let file = directory.appendingPathComponent("checkpoint.json")
-        let start = Date(timeIntervalSince1970: 1_800_000_000)
-        let gate = ClaudeDirectRefreshGate(maxAttempts: 3, stopOnFailure: true,
-            successInterval: 60, reservationDirectory: directory, checkpointURL: file)
-        await assertBegin(gate, at: start, expected: true)
-        await gate.finish(error: ClaudeUsageRunnerError.timeout, at: start)
-        let restarted = ClaudeDirectRefreshGate(maxAttempts: 3, stopOnFailure: true,
-            successInterval: 60, reservationDirectory: directory, checkpointURL: file)
-        await assertBegin(restarted, at: start.addingTimeInterval(86_400), expected: false)
-    }
-
-    func testMockUIFixtureMatchesSDKContractAndStatusLineFallback() async throws {
-        let fixture = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-            .deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("src/ClaudeUsageHelper/fixtures/mock-ui-success.json")
-        let data = try Data(contentsOf: fixture)
-        let parsed = try ClaudeDirectUsageParser.parse(data, receivedAt: Date())
-        XCTAssertEqual(parsed.windows[.fiveHour]?.quota.remainingPercent, 80)
-        XCTAssertEqual(parsed.windows[.sevenDay]?.quota.remainingPercent, 65)
-
-        let root = URL(fileURLWithPath: "/private/tmp/tokenly-claude-dev-mock-contract-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: root) }
-        let response = root.appendingPathComponent("response.json")
-        try data.write(to: response)
-        let helper = root.appendingPathComponent("helper.sh")
-        let feed = root.appendingPathComponent("feed.json")
-        let captured = ISO8601DateFormatter().string(from: Date())
-        try Data(#"{"captured_at":"\#(captured)","rate_limits":{"five_hour":{"used_percentage":27},"seven_day":{"used_percentage":42}}}"#.utf8)
-            .write(to: feed)
-        func provider() -> ClaudeOptionalUsageProvider {
-            ClaudeDevelopmentConfiguration.makeProvider(environment: [
-                "TOKENLY_CLAUDE_DEV_ENABLE": "1", "TOKENLY_CLAUDE_DEV_MOCK": "1",
-                "TOKENLY_CLAUDE_DEV_NODE": "/bin/sh", "TOKENLY_CLAUDE_DEV_HELPER": helper.path,
-                "TOKENLY_CLAUDE_DEV_CLI": "/usr/bin/true", "TOKENLY_CLAUDE_DEV_STATUSLINE": feed.path,
-            ])
-        }
-        try Data("#!/bin/sh\ncat \(response.path)\n".utf8).write(to: helper)
-        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: helper.path)
-        let direct = try await provider().fetch()
-        XCTAssertEqual(direct.source, .directCLI)
-        XCTAssertNotNil(direct.sourceTimes[.directCLI])
-        guard case .quotas(let directQuotas) = direct.metrics else { return XCTFail("missing direct quotas") }
-        XCTAssertEqual(directQuotas.map(\.remainingPercent), [80, 65])
-
-        try Data("#!/bin/sh\nexit 22\n".utf8).write(to: helper)
-        let fallback = try await provider().fetch()
-        XCTAssertEqual(fallback.source, .statusLine)
-        XCTAssertNil(fallback.sourceTimes[.directCLI])
-        guard case .quotas(let fallbackQuotas) = fallback.metrics else { return XCTFail("missing fallback quotas") }
-        XCTAssertEqual(fallbackQuotas.map(\.remainingPercent), [73, 58])
-    }
-#endif
 }
 
 // MARK: - v0.4.1 recovery policy
@@ -1201,8 +1000,6 @@ extension ClaudeOptionalUsageTests {
         XCTAssertEqual(trialRetry, .refused(.limitedTrial))
     }
 
-    // Product-route store APIs are compiled out when TOKENLY_CLAUDE_DEV is also set.
-#if !TOKENLY_CLAUDE_DEV
     @MainActor
     func testWakeSchedulesOneDelayedRefreshAndSleepCancelsIt() async throws {
         let clock = Clock()
@@ -1418,9 +1215,7 @@ extension ClaudeOptionalUsageTests {
         let calls = await runner.calls
         XCTAssertEqual(calls, 3)
     }
-#endif
 
-#if !TOKENLY_CLAUDE_DEV // Product-route wording; the dev build keeps its own labels.
     func testPopoverShowsDirectStopEvenWithStatusLineData() {
         let received = Date(timeIntervalSince1970: 1_800_000_000)
         let feed = ExternalLoadState.success(status(received))
@@ -1459,5 +1254,4 @@ extension ClaudeOptionalUsageTests {
         // AGY wording is unchanged.
         XCTAssertEqual(UsagePopoverCopy.agyStatus(feed), "갱신 지연")
     }
-#endif
 }

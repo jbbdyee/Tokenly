@@ -3,47 +3,19 @@ import SwiftUI
 
 enum UsagePopoverCopy {
     static var claudeIdleDetail: String {
-#if !TOKENLY_CLAUDE_DEV
         return "Claude SDK 자동 조회를 기다립니다. 실행 환경이 없으면 Claude Code 사용 시 갱신됩니다."
-#else
-        return "Claude Code 사용 시 갱신됩니다."
-#endif
     }
 
     static var claudeLoadingDetail: String {
-#if !TOKENLY_CLAUDE_DEV
         return "Claude 사용량 확인 중"
-#else
-        return "로컬 수신 파일 확인 중"
-#endif
     }
 
     static var footer: String {
-#if TOKENLY_CLAUDE_DEV
-        if ClaudeDevelopmentConfiguration.isEnabled {
-            return ClaudeDevelopmentConfiguration.isMock
-                ? "가상 Claude 데이터 · 실제 계정 조회 없음"
-                : "Codex · AGY 자동 갱신 | Claude SDK 개발 검증 중"
-        }
-#endif
-#if !TOKENLY_CLAUDE_DEV
         return "Codex · AGY · Claude 자동 갱신"
-#else
-        return "Codex · AGY 자동 갱신 | Claude 사용 중 갱신"
-#endif
     }
 
     static var refreshHelp: String {
-#if TOKENLY_CLAUDE_DEV
-        if ClaudeDevelopmentConfiguration.isEnabled {
-            return "Codex·AGY를 조회하고 Claude 개발용 SDK 조회 조건을 확인합니다"
-        }
-#endif
-#if !TOKENLY_CLAUDE_DEV
         return "Codex·AGY·Claude의 조회 조건을 확인합니다"
-#else
-        return "Codex·AGY는 공식 CLI로 조회하고 Claude는 로컬 상태줄 파일을 다시 읽습니다"
-#endif
     }
 
     /// A stopped or waiting direct route outranks the data label, so statusLine data never hides it.
@@ -102,7 +74,6 @@ enum UsagePopoverCopy {
     }
 
     static func claudeStatus(_ state: ExternalLoadState) -> String? {
-#if !TOKENLY_CLAUDE_DEV
         switch state {
         case .idle: return "자동 갱신 대기"
         case .loading: return "갱신 중"
@@ -113,22 +84,6 @@ enum UsagePopoverCopy {
             }
             return value.source == .directCLI ? "자동 갱신" : "상태줄 데이터"
         }
-#else
-        switch state {
-        case .idle: return "사용 중 갱신"
-        case .loading: return "갱신 중"
-        case .failure(.claudeStaleData, let previous):
-            return previous == nil ? "사용 중 갱신" : "이전 데이터 · 사용 중 갱신"
-        case .failure(.setupRequired, let previous), .failure(.noData, let previous):
-            return previous == nil ? "사용 중 갱신" : "이전 데이터 · 사용 중 갱신"
-        case .failure(_, let previous): return previous == nil ? "데이터 없음" : "이전 데이터 · 사용 중 갱신"
-        case .success(let value):
-            if case .quotas(let quotas) = value.metrics, quotas.contains(where: { $0.remainingPercent <= 0 }) {
-                return "일부 한도 소진"
-            }
-            return nil
-        }
-#endif
     }
 
     static func claudeManualFailure(at date: Date, now: Date = Date()) -> String {

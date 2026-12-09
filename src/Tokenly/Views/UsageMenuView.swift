@@ -71,22 +71,7 @@ struct UsageMenuView: View {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("갱신 방식").font(.headline)
                         Text("Codex는 1분 조건, AGY는 5분 조건으로 자동 조회합니다.")
-#if TOKENLY_CLAUDE_DEV
-                    if ClaudeDevelopmentConfiguration.isEnabled {
-                        Text(ClaudeDevelopmentConfiguration.isMock
-                             ? "가상 데이터 검증: 실제 Claude 계정 조회가 아닙니다. SDK 조회와 상태줄 대체 표시를 시험합니다."
-                             : "Claude 개발 검증 앱: SDK 조회와 Claude Code 상태줄 수신을 구분해 표시합니다. SDK 조회 실패 시 이전 데이터나 상태줄 데이터를 사용할 수 있습니다.")
-                        Text(ClaudeDevelopmentConfiguration.isMock
-                             ? (ClaudeDevelopmentConfiguration.isMockSixty
-                                ? "가상 SDK 조회는 성공 후 60초에 한 번 더, 최대 2회 실행합니다. 실제 계정 조회가 아닙니다."
-                                : "가상 검증은 첫 조회만 실행합니다. 선택한 간격은 실제 SDK 조회가 아닙니다.")
-                             : "Claude SDK 조회 조건: \(Int(externalStore.automaticTickInterval))초 · 화면 표시는 별도로 갱신됩니다.")
-                    } else {
-                        Text("Claude는 Claude Code 사용 중 전달된 한도를 표시합니다. 앱에서 서버에 직접 조회하지 않습니다.")
-                    }
-#else
                     Text("Claude는 성공한 SDK 조회 완료 후 최소 1분이 지나면 다시 조회합니다. 실패하거나 실행 환경이 없으면 기존 상태줄 데이터를 대신 표시합니다.")
-#endif
                         Text("AGY 직접 조회가 실패하면 상태줄 수신값을 대신 표시할 수 있습니다.")
                         if let date = externalStore.agySourceTimes[.directCLI] {
                             Text("AGY 직접 조회 마지막 성공: \(CompactDateTime.string(for: date))")

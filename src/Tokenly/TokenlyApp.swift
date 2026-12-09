@@ -6,8 +6,6 @@ import SwiftUI
 struct TokenlyApp: App {
 #if TOKENLY_POPOVER_FIXTURE
     @StateObject private var store = UsageStore(provider: PopoverFixtureUsageProvider())
-#elseif TOKENLY_CLAUDE_DEV
-    @StateObject private var store = UsageStore(provider: ClaudeDevelopmentConfiguration.DisabledCodexProvider())
 #else
     @StateObject private var store = UsageStore(provider: CodexUsageProvider())
 #endif
@@ -28,8 +26,6 @@ struct TokenlyApp: App {
     init() {
 #if TOKENLY_POPOVER_FIXTURE
         let display = ProviderDisplaySettings(defaultCodexVisible: false, defaultClaudeVisible: false)
-#elseif TOKENLY_CLAUDE_DEV
-        let display = ProviderDisplaySettings(defaultCodexVisible: false, defaultClaudeVisible: true)
 #else
         let display = ProviderDisplaySettings()
 #endif
@@ -37,21 +33,10 @@ struct TokenlyApp: App {
         appearanceApplier = AppAppearanceApplier(settings: display)
 #if TOKENLY_POPOVER_FIXTURE
         _externalStore = StateObject(wrappedValue: ExternalProviderStore(displaySettings: display, providers: [:]))
-#elseif TOKENLY_CLAUDE_DEV
-        let claudeInterval = ClaudeDevelopmentConfiguration.refreshInterval(
-            selected: display.claudeRefreshSeconds, bundleID: Bundle.main.bundleIdentifier,
-            environment: ProcessInfo.processInfo.environment)
-        _externalStore = StateObject(wrappedValue: ExternalProviderStore(displaySettings: display,
-            automaticTickInterval: claudeInterval, providers: [
-            .claude: ClaudeDevelopmentConfiguration.makeProvider(refreshInterval: claudeInterval),
-            .antigravity: AGYCombinedProvider(),
-            .openAIAPI: OpenAIAPIUsageProvider()
-        ]))
 #else
         let claudeProvider: any ExternalUsageProvider = ClaudeProductConfiguration.makeProvider()
             ?? ClaudeSubscriptionProvider()
-        _externalStore = StateObject(wrappedValue: ExternalProviderStore(displaySettings: display,
-            automaticTickInterval: ClaudeProductConfiguration.successInterval, providers: [
+        _externalStore = StateObject(wrappedValue: ExternalProviderStore(displaySettings: display, providers: [
             .claude: claudeProvider,
             .antigravity: AGYCombinedProvider(),
             .openAIAPI: OpenAIAPIUsageProvider()
@@ -96,16 +81,9 @@ struct TokenlyApp: App {
                     .accessibilityLabel("Tokenly, \(label)")
                     .onAppear {
                         store.start()
-#if TOKENLY_CLAUDE_DEV
-                        if displaySettings.showsAGY ||
-                            (ClaudeDevelopmentConfiguration.isEnabled && displaySettings.showsClaude) {
-                            externalStore.start()
-                        }
-#else
                         if displaySettings.showsAGY || displaySettings.showsClaude {
                             externalStore.start()
                         }
-#endif
                         quitMenu.install()
                     }
             }

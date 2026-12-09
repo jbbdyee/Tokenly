@@ -28,17 +28,9 @@ final class ExternalProviderStore: ObservableObject {
     private let providers: [ExternalProviderID: any ExternalUsageProvider]
     private let displaySettings: ProviderDisplaySettings
     private let now: () -> Date
-    let automaticTickInterval: TimeInterval
     private var timer: Timer?
     private var lastAutomaticAGYAttempt: Date?
     private var claudeWakeObserver: NSObjectProtocol?
-#if TOKENLY_CLAUDE_DEV
-    private var realOnceStarted = false
-    private var realTwoStarted = false
-    private var scheduledClaudeFollowUps = 0
-    private var mockStarted = false
-#endif
-#if !TOKENLY_CLAUDE_DEV
     /// Direct SDK route health (stopped, waiting to retry, rate limited); nil without the SDK route.
     @Published private(set) var claudeDirectStatus: ClaudeDirectRefreshStatus?
     /// Result of the last manual refresh request for the direct route.
@@ -65,11 +57,9 @@ final class ExternalProviderStore: ObservableObject {
     private var directClaudeEnabled: Bool {
         (providers[.claude] as? ClaudeOptionalUsageProvider)?.usesDirectSDK == true
     }
-#endif
 
     init(displaySettings: ProviderDisplaySettings,
          now: @escaping () -> Date = Date.init,
-         automaticTickInterval: TimeInterval = 300,
          claudeWakeDelay: TimeInterval = 20,
          providers: [ExternalProviderID: any ExternalUsageProvider] = [
              .claude: ClaudeSubscriptionProvider(),
@@ -78,66 +68,24 @@ final class ExternalProviderStore: ObservableObject {
          ]) {
         self.displaySettings = displaySettings
         self.now = now
-        self.automaticTickInterval = automaticTickInterval == 60 ? 60 : 300
         self.providers = providers
-#if !TOKENLY_CLAUDE_DEV
         self.claudeWakeDelay = max(0, claudeWakeDelay)
-#endif
     }
 
     func start() {
-#if TOKENLY_CLAUDE_DEV
-        if ClaudeDevelopmentConfiguration.isMockSixty {
-            guard !realTwoStarted else { return }
-            realTwoStarted = true
-            _ = refresh(.claude)
-            return // One completion may schedule one further attempt; never a repeating timer.
-        }
-        if ClaudeDevelopmentConfiguration.isMock {
-            guard !mockStarted else { return }
-            mockStarted = true
-            refreshSelected()
-            return // UI fixture never installs an automatic timer or wake observer.
-        }
-        if ClaudeDevelopmentConfiguration.isRealOnce {
-            guard !realOnceStarted else { return }
-            realOnceStarted = true
-            refreshSelected()
-            return // No repeating timer or wake observer for the one-shot account check.
-        }
-        if ClaudeDevelopmentConfiguration.isRealTwo || ClaudeDevelopmentConfiguration.isRealSixty ||
-            ClaudeDevelopmentConfiguration.isRealThree {
-            guard !realTwoStarted else { return }
-            realTwoStarted = true
-            _ = refresh(.claude)
-            return // Completion may schedule one nonrepeating timer; no wake observer.
-        }
-#endif
         guard timer == nil else { return }
         refreshSelected()
-#if !TOKENLY_CLAUDE_DEV
         if directClaudeEnabled, displaySettings.showsClaude { _ = refresh(.claude) }
-#endif
-#if TOKENLY_CLAUDE_DEV
-        let observeClaudeWake = ClaudeDevelopmentConfiguration.isEnabled
-#else
         let observeClaudeWake = directClaudeEnabled
-#endif
         if claudeWakeObserver == nil, observeClaudeWake {
             claudeWakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
                 forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
             ) { [weak self] _ in
                 Task { @MainActor [weak self] in
-#if !TOKENLY_CLAUDE_DEV
                     self?.handleSystemDidWake()
-#else
-                    guard let self, self.displaySettings.showsClaude else { return }
-                    _ = self.refresh(.claude) // The provider gate checks eligibility after wake.
-#endif
                 }
             }
         }
-#if !TOKENLY_CLAUDE_DEV
         if claudeSleepObserver == nil, directClaudeEnabled {
             claudeSleepObserver = NSWorkspace.shared.notificationCenter.addObserver(
                 forName: NSWorkspace.willSleepNotification, object: nil, queue: .main
@@ -162,13 +110,7 @@ final class ExternalProviderStore: ObservableObject {
                     }
                 }
         }
-#endif
-#if !TOKENLY_CLAUDE_DEV
-        let tickInterval: TimeInterval = 300
-#else
-        let tickInterval = automaticTickInterval
-#endif
-        timer = Timer.scheduledTimer(withTimeInterval: tickInterval, repeats: true) { [weak self] _ in
+        timer = Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in self?.refreshSelected() }
         }
     }
@@ -178,7 +120,6 @@ final class ExternalProviderStore: ObservableObject {
            force || lastAutomaticAGYAttempt.map({ now().timeIntervalSince($0) >= 300 }) != false {
             if refresh(.antigravity) != nil, !force { lastAutomaticAGYAttempt = now() }
         }
-#if !TOKENLY_CLAUDE_DEV
         if displaySettings.showsClaude, force, directClaudeEnabled,
            let claude = providers[.claude] as? ClaudeOptionalUsageProvider {
             Task {
@@ -195,9 +136,6 @@ final class ExternalProviderStore: ObservableObject {
         } else if displaySettings.showsClaude, force || !directClaudeEnabled {
             _ = refresh(.claude)
         }
-#else
-        if displaySettings.showsClaude { _ = refresh(.claude) }
-#endif
         // OpenAI API account integration is paused; retain the provider implementation.
     }
 
@@ -218,7 +156,6 @@ final class ExternalProviderStore: ObservableObject {
             }
             states[id] = settled
             settledStates[id] = settled
-#if !TOKENLY_CLAUDE_DEV
             if id == .claude, let claude = provider as? ClaudeOptionalUsageProvider, claude.usesDirectSDK {
                 claudeDirectStatus = await claude.directStatus()
                 if let failed = claudeManualFailureAt, let success = claudeDirectStatus?.lastSuccessAt,
@@ -227,30 +164,6 @@ final class ExternalProviderStore: ObservableObject {
                 }
                 if !isClaudePaused { scheduleClaude(at: await claude.nextAutomaticRefresh()) }
             }
-#endif
-#if TOKENLY_CLAUDE_DEV
-            if id == .claude, case .success(let snapshot) = settled {
-                ClaudeDevelopmentConfiguration.recordStore(snapshot)
-            }
-            if id == .claude,
-               ClaudeDevelopmentConfiguration.isRealTwo || ClaudeDevelopmentConfiguration.isRealSixty ||
-                   ClaudeDevelopmentConfiguration.isRealThree ||
-                   ClaudeDevelopmentConfiguration.isMockSixty,
-               scheduledClaudeFollowUps < (ClaudeDevelopmentConfiguration.isRealThree ? 2 : 1),
-               Self.shouldScheduleSecondClaudeAttempt(settled) {
-                scheduledClaudeFollowUps += 1
-                let interval: TimeInterval = ClaudeDevelopmentConfiguration.isRealSixty ||
-                    ClaudeDevelopmentConfiguration.isMockSixty ||
-                    ClaudeDevelopmentConfiguration.isRealThree ? 60 : 300
-                timer = Timer.scheduledTimer(withTimeInterval: interval, repeats: false) { [weak self] _ in
-                    Task { @MainActor [weak self] in
-                        guard let self else { return }
-                        self.timer = nil
-                        _ = self.refresh(.claude)
-                    }
-                }
-            }
-#endif
             if case .success(let snapshot) = result, id == .antigravity {
                 for (source, date) in snapshot.sourceTimes {
                     if date > (agySourceTimes[source] ?? .distantPast) { agySourceTimes[source] = date }
@@ -267,7 +180,6 @@ final class ExternalProviderStore: ObservableObject {
     func state(for id: ExternalProviderID) -> ExternalLoadState { states[id] ?? .idle }
     func settledState(for id: ExternalProviderID) -> ExternalLoadState { settledStates[id] ?? .idle }
 
-#if !TOKENLY_CLAUDE_DEV
     private func scheduleClaude(at date: Date?) {
         claudeTimer?.invalidate()
         claudeTimer = nil
@@ -319,17 +231,9 @@ final class ExternalProviderStore: ObservableObject {
         let networkReady = lastSystemWakeAt?.addingTimeInterval(claudeWakeDelay) ?? .distantPast
         scheduleClaude(at: max(now(), networkReady))
     }
-#endif
 
-#if TOKENLY_CLAUDE_DEV
-    static func shouldScheduleSecondClaudeAttempt(_ state: ExternalLoadState) -> Bool {
-        guard case .success(let snapshot) = state else { return false }
-        return snapshot.sourceTimes[.directCLI] != nil
-    }
-#endif
 }
 
-#if !TOKENLY_CLAUDE_DEV
 /// Distributed notifications are held back while an app is inactive, which a menu bar app nearly
 /// always is; the selector API is the only one that can ask for immediate delivery.
 private final class DistributedNotificationObserver: NSObject {
@@ -347,4 +251,3 @@ private final class DistributedNotificationObserver: NSObject {
 
     deinit { DistributedNotificationCenter.default().removeObserver(self) }
 }
-#endif
