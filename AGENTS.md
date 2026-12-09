@@ -18,7 +18,7 @@
 
 ## Xcode와 검증
 
-- 이 프로젝트는 새 Swift 파일을 자동 등록하지 않는다. `src/Tokenly.xcodeproj/project.pbxproj`의 파일 참조, 그룹, 앱 타깃 Sources 등록을 함께 확인한다.
+- `src/Tokenly/`와 `src/TokenlyTests/`는 Xcode 폴더 동기화(objectVersion 77) 그룹이다(2026-12-09부터). 폴더 안의 파일은 `project.pbxproj`를 고치지 않아도 자동으로 해당 타깃에 들어간다: `.swift`는 컴파일, 그 밖의 파일(파이썬 브리지 등)은 앱 리소스. 그러므로 앱에 넣지 않을 파일(메모, 임시 파일, 시안)을 이 두 폴더에 두지 않는다. 앱 폴더의 `Info.plist`만 예외로 빠져 있다(`PBXFileSystemSynchronizedBuildFileExceptionSet`).
 - 가능하면 `xcodebuild -project src/Tokenly.xcodeproj -scheme Tokenly -configuration Debug -destination 'generic/platform=macOS' -derivedDataPath <저장소 밖 임시 경로> build`를 실행하고 Release도 확인한다.
 - 기존 테스트는 같은 프로젝트·스킴의 `TokenlyTests`를 `xcodebuild test`로 실행한다. 새 동작에는 결과를 검증하는 테스트를 추가한다.
 - 변경을 마치면 `scripts/test-all.sh`로 전체 검사를 한 번에 실행한다. 공백 검사, helper Node 테스트, 제품·개발(`TOKENLY_CLAUDE_DEV`) 두 설정의 XCTest, Release 빌드, 팝오버 fixture 빌드가 들어 있다. 개발 설정 전용 테스트는 제품 설정 실행에 보이지 않는다(2026-12 경로 오류 사례). 반복 확인에는 빌드를 생략하는 `--quick`을 쓸 수 있다.

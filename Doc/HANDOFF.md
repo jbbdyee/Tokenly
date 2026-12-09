@@ -7,7 +7,7 @@ v0.5.0 이후 약점 검토에서 나온 작업을 아래 순서로 진행한다
 | 1 | `scripts/test-all.sh`: 제품·개발 두 설정을 한 번에 검사 | 완료 |
 | 2 | CPU 측정: Claude 조회·시스템 위젯·Codex/AGY를 나눠 측정 | 완료: Claude CLI 디스크 전체 탐색 발견·수정, v0.5.1로 출시 |
 | 3 | 늘 켜진 `TOKENLY_CLAUDE_PRODUCT_CANDIDATE` 플래그와 `#else` 죽은 코드 제거(5파일 27곳) | 완료 |
-| 4 | Xcode 프로젝트를 폴더 동기화 방식으로 전환(현재 objectVersion 56) | 대기 |
+| 4 | Xcode 프로젝트를 폴더 동기화 방식으로 전환(현재 objectVersion 56) | 완료 |
 | 5 | `UsageMenuView.swift`(1,162줄) 섹션별 분리 | 대기 |
 | 6 | 화면 잠김·꺼짐 동안 Claude 조회 쉬기, 풀리면 즉시 조회 | 대기 |
 | 7 | 최근 statusLine 값이 있으면 직접 조회 생략(2번 측정 후 결정) | 대기 |
@@ -22,6 +22,31 @@ v0.5.0 이후 약점 검토에서 나온 작업을 아래 순서로 진행한다
   - 사용자에게 보이는 변화가 없는 3·4·5·9는 `main`에만 반영한다.
   - 사용자 기능인 6·8(과 진행한다면 7)은 계획을 마친 뒤 v0.6.0으로 묶어 낸다.
   - 사용자에게 손해가 큰 버그는 v0.5.1처럼 패치 버전으로 바로 낸다.
+
+### 4단계: Xcode 폴더 동기화 전환 (2026-12-09)
+
+- `project.pbxproj`를 objectVersion 56에서 77로 바꿨다(240줄 → 75줄).
+  - `src/Tokenly`와 `src/TokenlyTests`를 `PBXFileSystemSynchronizedRootGroup`으로 바꾸고 각 타깃의 `fileSystemSynchronizedGroups`에 연결했다.
+  - 개별 PBXBuildFile과 소스 파일 참조, 하위 그룹을 지웠다. 남은 파일 참조는 제품 2개뿐이다.
+  - Sources·Resources 단계의 파일 목록은 비웠다. 폴더가 대신 채운다.
+  - 앱 폴더의 `Info.plist`만 예외 집합(`membershipExceptions`)으로 리소스에서 뺐다.
+  - `compatibilityVersion`을 지우고 `preferredProjectObjectVersion = 77`을 넣었다.
+  - 프로젝트 파일을 직접 손으로 쓴 형식(고정 ID)이라, Xcode GUI가 아닌 스크립트로 변환했다.
+- 전환 전 확인: 디스크와 프로젝트의 파일이 정확히 일치했다.
+  - 앱 Swift 58개, 테스트 21개, 리소스 3개(`AGYStatusLineBridge.py`, `ClaudeStatusLineBridge.py`, `Assets.xcassets`)
+  - 그 밖의 파일은 `Info.plist`뿐
+  - 등록되지 않은 파일과 컴파일에서 빠진 파일 모두 0개였다.
+- 전환 전후 비교(임시 번들 ID로 빌드):
+  - Debug·Release 앱 번들 파일 목록이 같다(7개).
+  - 컴파일된 Swift 목록이 같다(59개, 자동 생성 파일 포함).
+  - 경고 수가 같다(17개).
+  - 파이썬 브리지 2개와 `Info.plist`는 바이트가 같다.
+- 자동 포함 확인: `project.pbxproj`를 고치지 않고 앱 폴더와 테스트 폴더에 확인용 Swift 파일을 하나씩 넣었다. 둘 다 빌드됐고 테스트가 통과했다. 확인 후 지웠다.
+- 검증:
+  - `scripts/test-all.sh` 전체 통과: Node 22, 제품 488, 개발 492, Release, fixture
+  - `release.sh` 개발 확인(출력 `/private/tmp`, 확인 후 삭제) 통과: 검사 31개, 최종 릴리즈와 같은 수
+- 주의: 이제 두 폴더에 넣은 파일은 모두 앱이나 테스트에 들어간다. AGENTS.md 규칙을 바꿨다.
+- Xcode 16 미만에서는 이 프로젝트를 열 수 없다. 개발 환경은 Xcode 27.2다.
 
 ### 3단계: `TOKENLY_CLAUDE_PRODUCT_CANDIDATE` 제거 (2026-12-09)
 
