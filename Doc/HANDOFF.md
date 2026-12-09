@@ -6,7 +6,7 @@ v0.5.0 이후 약점 검토에서 나온 작업을 아래 순서로 진행한다
 |---|---|---|
 | 1 | `scripts/test-all.sh`: 제품·개발 두 설정을 한 번에 검사 | 완료 |
 | 2 | CPU 측정: Claude 조회·시스템 위젯·Codex/AGY를 나눠 측정 | 완료: Claude CLI 디스크 전체 탐색 발견·수정, v0.5.1로 출시 |
-| 3 | 늘 켜진 `TOKENLY_CLAUDE_PRODUCT_CANDIDATE` 플래그와 `#else` 죽은 코드 제거(5파일 27곳) | 대기 |
+| 3 | 늘 켜진 `TOKENLY_CLAUDE_PRODUCT_CANDIDATE` 플래그와 `#else` 죽은 코드 제거(5파일 27곳) | 완료 |
 | 4 | Xcode 프로젝트를 폴더 동기화 방식으로 전환(현재 objectVersion 56) | 대기 |
 | 5 | `UsageMenuView.swift`(1,162줄) 섹션별 분리 | 대기 |
 | 6 | 화면 잠김·꺼짐 동안 Claude 조회 쉬기, 풀리면 즉시 조회 | 대기 |
@@ -17,6 +17,25 @@ v0.5.0 이후 약점 검토에서 나온 작업을 아래 순서로 진행한다
 
 - 사용자 결정: Claude 60초 조회 간격은 유지한다. 작업량과 관계없이 토큰이 빨리 줄어 간격을 늘리면 표시가 크게 어긋난다.
 - 제외: 비공식 API 의존(기능상 불가피), 다른 Mac 검증(개발자 Mac만 가능).
+- 배포 원칙(2026-12-09):
+  - 단계마다 출시하지 않는다.
+  - 사용자에게 보이는 변화가 없는 3·4·5·9는 `main`에만 반영한다.
+  - 사용자 기능인 6·8(과 진행한다면 7)은 계획을 마친 뒤 v0.6.0으로 묶어 낸다.
+  - 사용자에게 손해가 큰 버그는 v0.5.1처럼 패치 버전으로 바로 낸다.
+
+### 3단계: `TOKENLY_CLAUDE_PRODUCT_CANDIDATE` 제거 (2026-12-09)
+
+- 이 플래그는 앱·테스트 타깃의 Debug·Release 네 설정에 모두 켜져 있었다. 그래서 플래그가 없을 때의 분기(statusLine 전용 Claude 경로, 다른 설정 문구)는 빌드되지 않는 죽은 코드였다.
+- 방법: 「이 플래그는 항상 참」을 전제로 `#if` 체인을 정리하는 스크립트로 바꿨다.
+  - 항상 참 → 지시문을 지우고 본문만 남김
+  - 항상 거짓 → 분기 삭제
+  - `PRODUCT && !DEV` → `!TOKENLY_CLAUDE_DEV`
+  - `DEV || PRODUCT` → 조건 제거
+  - 스크립트는 저장소 밖에 두었다. 결과 diff는 사람이 검토했다.
+- 변경 파일: `TokenlyApp.swift`, `ExternalProviderStore.swift`, `TokenlySettingsView.swift`, `UsageMenuView.swift`, `AGYDirectUsageTests.swift`(31줄 추가, 46줄 삭제), `project.pbxproj`(네 설정의 조건을 `$(inherited)`만 남김), `scripts/test-all.sh`, `Doc/SPEC.md`(현재 설명만 수정, 과거 기록은 그대로).
+- `release.sh`·`build-popover-fixture.sh`는 이 플래그를 넘기지 않았으므로 바꿀 것이 없다.
+- 검증: `scripts/test-all.sh` 전체 통과. Node 22, 제품 488, 개발 492, Release, fixture. 테스트 개수가 이전과 같아 빠진 테스트가 없다.
+- 남은 조건부 플래그: `TOKENLY_CLAUDE_DEV`(9단계에서 정리), `TOKENLY_POPOVER_FIXTURE`(fixture 전용, 유지).
 
 ### v0.5.1(9) 정식 릴리즈와 설치 (2026-12-09)
 

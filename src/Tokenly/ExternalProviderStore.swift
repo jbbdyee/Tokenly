@@ -1,7 +1,5 @@
 import Foundation
-#if TOKENLY_CLAUDE_DEV || TOKENLY_CLAUDE_PRODUCT_CANDIDATE
 import AppKit
-#endif
 
 enum ExternalLoadState {
     case idle
@@ -40,7 +38,7 @@ final class ExternalProviderStore: ObservableObject {
     private var scheduledClaudeFollowUps = 0
     private var mockStarted = false
 #endif
-#if TOKENLY_CLAUDE_PRODUCT_CANDIDATE && !TOKENLY_CLAUDE_DEV
+#if !TOKENLY_CLAUDE_DEV
     /// Direct SDK route health (stopped, waiting to retry, rate limited); nil without the SDK route.
     @Published private(set) var claudeDirectStatus: ClaudeDirectRefreshStatus?
     /// Result of the last manual refresh request for the direct route.
@@ -71,7 +69,7 @@ final class ExternalProviderStore: ObservableObject {
         self.now = now
         self.automaticTickInterval = automaticTickInterval == 60 ? 60 : 300
         self.providers = providers
-#if TOKENLY_CLAUDE_PRODUCT_CANDIDATE && !TOKENLY_CLAUDE_DEV
+#if !TOKENLY_CLAUDE_DEV
         self.claudeWakeDelay = max(0, claudeWakeDelay)
 #endif
     }
@@ -106,21 +104,20 @@ final class ExternalProviderStore: ObservableObject {
 #endif
         guard timer == nil else { return }
         refreshSelected()
-#if TOKENLY_CLAUDE_PRODUCT_CANDIDATE && !TOKENLY_CLAUDE_DEV
+#if !TOKENLY_CLAUDE_DEV
         if directClaudeEnabled, displaySettings.showsClaude { _ = refresh(.claude) }
 #endif
 #if TOKENLY_CLAUDE_DEV
         let observeClaudeWake = ClaudeDevelopmentConfiguration.isEnabled
-#elseif TOKENLY_CLAUDE_PRODUCT_CANDIDATE
+#else
         let observeClaudeWake = directClaudeEnabled
 #endif
-#if TOKENLY_CLAUDE_DEV || TOKENLY_CLAUDE_PRODUCT_CANDIDATE
         if claudeWakeObserver == nil, observeClaudeWake {
             claudeWakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
                 forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
             ) { [weak self] _ in
                 Task { @MainActor [weak self] in
-#if TOKENLY_CLAUDE_PRODUCT_CANDIDATE && !TOKENLY_CLAUDE_DEV
+#if !TOKENLY_CLAUDE_DEV
                     self?.handleSystemDidWake()
 #else
                     guard let self, self.displaySettings.showsClaude else { return }
@@ -129,8 +126,7 @@ final class ExternalProviderStore: ObservableObject {
                 }
             }
         }
-#endif
-#if TOKENLY_CLAUDE_PRODUCT_CANDIDATE && !TOKENLY_CLAUDE_DEV
+#if !TOKENLY_CLAUDE_DEV
         if claudeSleepObserver == nil, directClaudeEnabled {
             claudeSleepObserver = NSWorkspace.shared.notificationCenter.addObserver(
                 forName: NSWorkspace.willSleepNotification, object: nil, queue: .main
@@ -139,7 +135,7 @@ final class ExternalProviderStore: ObservableObject {
             }
         }
 #endif
-#if TOKENLY_CLAUDE_PRODUCT_CANDIDATE && !TOKENLY_CLAUDE_DEV
+#if !TOKENLY_CLAUDE_DEV
         let tickInterval: TimeInterval = 300
 #else
         let tickInterval = automaticTickInterval
@@ -154,7 +150,7 @@ final class ExternalProviderStore: ObservableObject {
            force || lastAutomaticAGYAttempt.map({ now().timeIntervalSince($0) >= 300 }) != false {
             if refresh(.antigravity) != nil, !force { lastAutomaticAGYAttempt = now() }
         }
-#if TOKENLY_CLAUDE_PRODUCT_CANDIDATE && !TOKENLY_CLAUDE_DEV
+#if !TOKENLY_CLAUDE_DEV
         if displaySettings.showsClaude, force, directClaudeEnabled,
            let claude = providers[.claude] as? ClaudeOptionalUsageProvider {
             Task {
@@ -194,7 +190,7 @@ final class ExternalProviderStore: ObservableObject {
             }
             states[id] = settled
             settledStates[id] = settled
-#if TOKENLY_CLAUDE_PRODUCT_CANDIDATE && !TOKENLY_CLAUDE_DEV
+#if !TOKENLY_CLAUDE_DEV
             if id == .claude, let claude = provider as? ClaudeOptionalUsageProvider, claude.usesDirectSDK {
                 claudeDirectStatus = await claude.directStatus()
                 if let failed = claudeManualFailureAt, let success = claudeDirectStatus?.lastSuccessAt,
@@ -243,7 +239,7 @@ final class ExternalProviderStore: ObservableObject {
     func state(for id: ExternalProviderID) -> ExternalLoadState { states[id] ?? .idle }
     func settledState(for id: ExternalProviderID) -> ExternalLoadState { settledStates[id] ?? .idle }
 
-#if TOKENLY_CLAUDE_PRODUCT_CANDIDATE && !TOKENLY_CLAUDE_DEV
+#if !TOKENLY_CLAUDE_DEV
     private func scheduleClaude(at date: Date?) {
         claudeTimer?.invalidate()
         claudeTimer = nil

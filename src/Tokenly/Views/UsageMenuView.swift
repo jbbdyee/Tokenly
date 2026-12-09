@@ -69,10 +69,8 @@ struct UsageMenuView: View {
                     } else {
                         Text("Claude는 Claude Code 사용 중 전달된 한도를 표시합니다. 앱에서 서버에 직접 조회하지 않습니다.")
                     }
-#elseif TOKENLY_CLAUDE_PRODUCT_CANDIDATE
-                    Text("Claude는 성공한 SDK 조회 완료 후 최소 1분이 지나면 다시 조회합니다. 실패하거나 실행 환경이 없으면 기존 상태줄 데이터를 대신 표시합니다.")
 #else
-                    Text("Claude는 Claude Code 사용 중 전달된 한도를 표시합니다. 앱에서 서버에 직접 조회하지 않습니다.")
+                    Text("Claude는 성공한 SDK 조회 완료 후 최소 1분이 지나면 다시 조회합니다. 실패하거나 실행 환경이 없으면 기존 상태줄 데이터를 대신 표시합니다.")
 #endif
                         Text("AGY 직접 조회가 실패하면 상태줄 수신값을 대신 표시할 수 있습니다.")
                         if let date = externalStore.agySourceTimes[.directCLI] {
@@ -283,7 +281,7 @@ struct UsageMenuView: View {
     }
 
     private var claudeStatus: String? {
-#if TOKENLY_CLAUDE_PRODUCT_CANDIDATE && !TOKENLY_CLAUDE_DEV
+#if !TOKENLY_CLAUDE_DEV
         UsagePopoverCopy.claudeStatus(externalStore.state(for: .claude), direct: externalStore.claudeDirectStatus)
 #else
         UsagePopoverCopy.claudeStatus(externalStore.state(for: .claude))
@@ -292,7 +290,7 @@ struct UsageMenuView: View {
 
     private var claudeDetails: some View {
         VStack(alignment: .leading, spacing: 9) {
-#if TOKENLY_CLAUDE_PRODUCT_CANDIDATE && !TOKENLY_CLAUDE_DEV
+#if !TOKENLY_CLAUDE_DEV
             if let direct = externalStore.claudeDirectStatus,
                let notice = UsagePopoverCopy.claudeDirectDetail(direct, manual: externalStore.claudeManualRetry) {
                 Text(notice).font(.caption).foregroundStyle(.orange)
@@ -339,7 +337,7 @@ struct UsageMenuView: View {
             return pieces.joined(separator: " · ")
         }
 #endif
-#if TOKENLY_CLAUDE_PRODUCT_CANDIDATE && !TOKENLY_CLAUDE_DEV
+#if !TOKENLY_CLAUDE_DEV
         if let direct = snapshot.sourceTimes[.directCLI] {
             // "조회": when Tokenly last asked. The CLI may answer from its own stored snapshot, so this is
             // not the time Anthropic last updated the numbers (2026-11-06 record).
@@ -513,7 +511,7 @@ struct UsageMenuView: View {
 
 enum UsagePopoverCopy {
     static var claudeIdleDetail: String {
-#if TOKENLY_CLAUDE_PRODUCT_CANDIDATE && !TOKENLY_CLAUDE_DEV
+#if !TOKENLY_CLAUDE_DEV
         return "Claude SDK 자동 조회를 기다립니다. 실행 환경이 없으면 Claude Code 사용 시 갱신됩니다."
 #else
         return "Claude Code 사용 시 갱신됩니다."
@@ -521,7 +519,7 @@ enum UsagePopoverCopy {
     }
 
     static var claudeLoadingDetail: String {
-#if TOKENLY_CLAUDE_PRODUCT_CANDIDATE && !TOKENLY_CLAUDE_DEV
+#if !TOKENLY_CLAUDE_DEV
         return "Claude 사용량 확인 중"
 #else
         return "로컬 수신 파일 확인 중"
@@ -536,7 +534,7 @@ enum UsagePopoverCopy {
                 : "Codex · AGY 자동 갱신 | Claude SDK 개발 검증 중"
         }
 #endif
-#if TOKENLY_CLAUDE_PRODUCT_CANDIDATE && !TOKENLY_CLAUDE_DEV
+#if !TOKENLY_CLAUDE_DEV
         return "Codex · AGY · Claude 자동 갱신"
 #else
         return "Codex · AGY 자동 갱신 | Claude 사용 중 갱신"
@@ -549,7 +547,7 @@ enum UsagePopoverCopy {
             return "Codex·AGY를 조회하고 Claude 개발용 SDK 조회 조건을 확인합니다"
         }
 #endif
-#if TOKENLY_CLAUDE_PRODUCT_CANDIDATE && !TOKENLY_CLAUDE_DEV
+#if !TOKENLY_CLAUDE_DEV
         return "Codex·AGY·Claude의 조회 조건을 확인합니다"
 #else
         return "Codex·AGY는 공식 CLI로 조회하고 Claude는 로컬 상태줄 파일을 다시 읽습니다"
@@ -612,7 +610,7 @@ enum UsagePopoverCopy {
     }
 
     static func claudeStatus(_ state: ExternalLoadState) -> String? {
-#if TOKENLY_CLAUDE_PRODUCT_CANDIDATE && !TOKENLY_CLAUDE_DEV
+#if !TOKENLY_CLAUDE_DEV
         switch state {
         case .idle: return "자동 갱신 대기"
         case .loading: return "갱신 중"

@@ -27,7 +27,7 @@ case "${1:-}" in
     *) echo "usage: scripts/test-all.sh [--quick]" >&2; exit 64 ;;
 esac
 
-PRODUCT_FLAGS='$(inherited) TOKENLY_CLAUDE_PRODUCT_CANDIDATE'
+PRODUCT_FLAGS='$(inherited)'
 DEV_FLAGS="$PRODUCT_FLAGS TOKENLY_CLAUDE_DEV"
 FIXTURE_FLAGS="$PRODUCT_FLAGS TOKENLY_POPOVER_FIXTURE"
 
