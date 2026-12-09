@@ -14,6 +14,7 @@ struct TokenlyApp: App {
     @StateObject private var loginItem = LoginItemManager()
     @StateObject private var displaySettings: ProviderDisplaySettings
     @StateObject private var externalStore: ExternalProviderStore
+    @StateObject private var updateChecker: UpdateChecker
     private let settingsWindow = SettingsWindowManager()
     /// System Monitor. Only the controller is observed here (it publishes on on/off changes); the store and the
     /// process scanner it owns are observed by the system widget labels alone, so their 1 s updates never
@@ -58,12 +59,25 @@ struct TokenlyApp: App {
 #endif
         _systemWidgets = StateObject(wrappedValue: SystemWidgetController(store: SystemMonitorStore(),
                                                                           processTop: ProcessTopStore()))
+        let appVersion = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+#if TOKENLY_POPOVER_FIXTURE
+        // The fixture never touches the network.
+        _updateChecker = StateObject(wrappedValue: UpdateChecker(currentVersion: appVersion) {
+            throw URLError(.notConnectedToInternet)
+        })
+#else
+        let checker = UpdateChecker(currentVersion: appVersion,
+                                    fetch: UpdateChecker.gitHubFetch(appVersion: appVersion ?? "unknown"))
+        _updateChecker = StateObject(wrappedValue: checker)
+        DispatchQueue.main.async { checker.start() }
+#endif
     }
 
     var body: some Scene {
         MenuBarExtra {
             UsageMenuView(store: store, externalStore: externalStore,
-                          displaySettings: displaySettings, settingsWindow: settingsWindow)
+                          displaySettings: displaySettings, updateChecker: updateChecker,
+                          settingsWindow: settingsWindow)
                 .onAppear { store.start(); store.refreshIfStale(); externalStore.start() }
         } label: {
             let label = MenuBarPresentation.text(style: displaySettings.menuBarStyle,
@@ -103,7 +117,8 @@ struct TokenlyApp: App {
 
         Settings {
             TokenlySettingsView(loginItem: loginItem, displaySettings: displaySettings,
-                                externalStore: externalStore, usageStore: store, systemWidgets: systemWidgets)
+                                externalStore: externalStore, usageStore: store, systemWidgets: systemWidgets,
+                                updateChecker: updateChecker)
                 .background(SettingsWindowCapture(manager: settingsWindow))
         }
         .commands {
