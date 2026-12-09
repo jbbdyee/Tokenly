@@ -316,9 +316,11 @@ xcodebuild가 자동으로 만드는 스킴은 테스트 커버리지를 수집�
 
 ## 개발 기록
 
-- `Doc/SPEC.md`(제품 사양), `Doc/IMP-PLAN.md`(구현 계획과 결정 기록), `Doc/TODO.md`(진행 상황), `Doc/SYSTEM-MONITOR.md`(시스템 모니터 사양·검증)
+- [`TODO.md`](TODO.md): 지금 진행 중인 계획과 완료 기록
+- `Doc/SPEC.md`(제품 사양), `Doc/SYSTEM-MONITOR.md`(시스템 모니터 사양·검증)
+- `Doc/archive/`: 과거 기록(옛 HANDOFF·TODO·IMP-PLAN·Claude 조회 실험)
 - [`Doc/BRANCHING.md`](Doc/BRANCHING.md): 브랜치 운영 규칙(`feature/*` → `test` → `main`)과 릴리즈 태그 규칙
-- 기술 블로그 원문은 [커밋 81afae9의 BLOG-NOTES](https://github.com/jbbdyee/Tokenly/blob/81afae9/Doc/BLOG-NOTES.md)에 보존했습니다. 이후 작업 기록은 `Doc/HANDOFF.md`에 남깁니다.
+- 기술 블로그 원문은 [커밋 81afae9의 BLOG-NOTES](https://github.com/jbbdyee/Tokenly/blob/81afae9/Doc/BLOG-NOTES.md)에 보존했습니다. v0.5.1까지의 작업 기록은 `Doc/archive/HANDOFF.md`, 이후는 `TODO.md`에 남깁니다.
 - 디자인 시안(`Preview/`)·단계별 스크린샷·일회성 실험 스크립트는 2026-11-09 저장소 정리 때 삭제했습니다. 필요하면 커밋 `4fb4a59` 이전 이력에서 확인할 수 있습니다.
 
 ## 개발 방식

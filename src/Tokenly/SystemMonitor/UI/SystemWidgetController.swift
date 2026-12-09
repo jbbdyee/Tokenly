@@ -66,7 +66,7 @@ enum SystemWidgetSupport: Equatable {
     }
 
     /// One check per widget, on the main actor, with sampler instances of its own: the store's samplers keep
-    /// retry and cache state that a probe must not disturb (Doc/HANDOFF.md "6단계 UI 연결 시 지켜야 할 GPU 제약").
+    /// retry and cache state that a probe must not disturb (Doc/archive/HANDOFF.md "6단계 UI 연결 시 지켜야 할 GPU 제약").
     /// Why a widget cannot be turned on, for the settings tab; nil when supported.
     var reasonText: String? {
         switch self {

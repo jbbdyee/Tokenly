@@ -931,7 +931,7 @@ struct SparkleShape: Shape {
 /// The motion is Core Animation keyframes on layers (`SparkleLayerView`), set up once and repeated by Core Animation,
 /// so the app does no per-frame work. The first v0.4.1 build drove the same sequence with SwiftUI state changes and
 /// `withAnimation`; in the Release fixture that cost 5.7–6.1 % CPU on average while visible, against 0.5–0.7 % now
-/// (Doc/IMP-PLAN.md). The look and timing are unchanged (`PearlSparkleTimeline`).
+/// (Doc/archive/IMP-PLAN.md). The look and timing are unchanged (`PearlSparkleTimeline`).
 struct PearlSparkles: View {
     let fillWidth: CGFloat
     let trackHeight: CGFloat

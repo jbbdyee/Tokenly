@@ -85,7 +85,7 @@ struct SystemWidgetMenu: View {
 struct SystemMonitorMenuBarScenes: Scene {
     /// Must be observed. As a plain `let`, SwiftUI kept this body's earlier `isInserted == false` after a toggle,
     /// pushed it to the status item, and its KVO write-back turned the widget off again (6-3 GUI bug,
-    /// Doc/HANDOFF.md).
+    /// Doc/archive/HANDOFF.md).
     @ObservedObject var controller: SystemWidgetController
     let cache: SystemWidgetImageCache
     /// For the CPU popover (6-4b): settings access and process icons. Appearance comes app-wide

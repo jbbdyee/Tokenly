@@ -21,7 +21,7 @@ set -euo pipefail
 BUNDLE_ID="io.github.jbbdyee.tokenly"
 # Xcode registers every app it builds with LaunchServices, and unregistering or deleting such a copy makes
 # macOS's app list drop every app with that bundle ID, including the installed /Applications/Tokenly.app
-# (Doc/IMP-PLAN.md 52–53, 62). The Xcode product is therefore built under this temporary ID; only a final release's
+# (Doc/archive/IMP-PLAN.md 52–53, 62). The Xcode product is therefore built under this temporary ID; only a final release's
 # staged copy gets BUNDLE_ID, by replacing that one string in its Info.plist before signing.
 BUILD_ID="$BUNDLE_ID.release-build"
 # Development checks keep the temporary ID even in the staged ZIP, so LaunchServices cannot
