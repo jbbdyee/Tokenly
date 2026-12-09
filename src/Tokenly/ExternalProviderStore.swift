@@ -47,8 +47,19 @@ final class ExternalProviderStore: ObservableObject {
     @Published private(set) var claudeManualFailureAt: Date?
     private var claudeTimer: Timer?
     private var claudeSleepObserver: NSObjectProtocol?
+    /// Display sleep/wake and screen lock/unlock observers; installed once with the sleep observer.
+    private var claudeScreenObservers: [NSObjectProtocol] = []
+    private var claudeLockObservers: [DistributedNotificationObserver] = []
     /// Set between willSleep and didWake. Timers that fire during a dark wake see it and do nothing.
     private(set) var isSystemAsleep = false
+    /// Set between the screen lock and unlock notifications.
+    private(set) var isScreenLocked = false
+    /// Set while every display is asleep, even if the Mac itself stays awake.
+    private(set) var isDisplayAsleep = false
+    /// Last full wake; an unlock soon after it still waits `claudeWakeDelay` for the network.
+    private var lastSystemWakeAt: Date?
+    /// No automatic Claude request is scheduled or started while nobody can see the result.
+    var isClaudePaused: Bool { isSystemAsleep || isScreenLocked || isDisplayAsleep }
     /// After a full wake the network may still be coming up; the first Claude refresh waits this long.
     let claudeWakeDelay: TimeInterval
     private var directClaudeEnabled: Bool {
@@ -133,6 +144,23 @@ final class ExternalProviderStore: ObservableObject {
             ) { [weak self] _ in
                 Task { @MainActor [weak self] in self?.handleSystemWillSleep() }
             }
+            let workspace = NSWorkspace.shared.notificationCenter
+            let displayEvents: [(Notification.Name, Bool)] = [
+                (NSWorkspace.screensDidSleepNotification, true), (NSWorkspace.screensDidWakeNotification, false)
+            ]
+            claudeScreenObservers = displayEvents.map { name, asleep in
+                workspace.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                    Task { @MainActor [weak self] in self?.handleDisplayAsleep(asleep) }
+                }
+            }
+            // Not documented by Apple, but posted by the system on screen lock and unlock.
+            // A missing notification only means Tokenly keeps refreshing as before.
+            claudeLockObservers = [("com.apple.screenIsLocked", true), ("com.apple.screenIsUnlocked", false)]
+                .map { name, locked in
+                    DistributedNotificationObserver(name: name) { [weak self] in
+                        Task { @MainActor [weak self] in self?.handleScreenLocked(locked) }
+                    }
+                }
         }
 #endif
 #if !TOKENLY_CLAUDE_DEV
@@ -197,7 +225,7 @@ final class ExternalProviderStore: ObservableObject {
                    success > failed {
                     claudeManualFailureAt = nil
                 }
-                if !isSystemAsleep { scheduleClaude(at: await claude.nextAutomaticRefresh()) }
+                if !isClaudePaused { scheduleClaude(at: await claude.nextAutomaticRefresh()) }
             }
 #endif
 #if TOKENLY_CLAUDE_DEV
@@ -250,7 +278,7 @@ final class ExternalProviderStore: ObservableObject {
                 guard let self else { return }
                 self.claudeTimer = nil
                 // A dark wake can run overdue timers before the network is up; wait for didWake instead.
-                guard !self.isSystemAsleep, self.displaySettings.showsClaude else { return }
+                guard !self.isClaudePaused, self.displaySettings.showsClaude else { return }
                 _ = self.refresh(.claude)
             }
         }
@@ -258,15 +286,38 @@ final class ExternalProviderStore: ObservableObject {
 
     func handleSystemWillSleep() {
         isSystemAsleep = true
-        claudeTimer?.invalidate()
-        claudeTimer = nil
+        pauseClaude()
     }
 
     /// One delayed refresh per wake; repeated wake notifications replace the pending timer.
     func handleSystemDidWake() {
         isSystemAsleep = false
-        guard directClaudeEnabled else { return }
-        scheduleClaude(at: now().addingTimeInterval(claudeWakeDelay))
+        lastSystemWakeAt = now()
+        resumeClaude()
+    }
+
+    func handleScreenLocked(_ locked: Bool) {
+        isScreenLocked = locked
+        if locked { pauseClaude() } else { resumeClaude() }
+    }
+
+    func handleDisplayAsleep(_ asleep: Bool) {
+        isDisplayAsleep = asleep
+        if asleep { pauseClaude() } else { resumeClaude() }
+    }
+
+    /// A request already running finishes; only the next automatic one is cancelled.
+    private func pauseClaude() {
+        claudeTimer?.invalidate()
+        claudeTimer = nil
+    }
+
+    /// Refreshes as soon as every pause has ended. The gate still enforces the 60 s spacing:
+    /// a refused attempt only reads the statusLine feed and schedules the next eligible time.
+    private func resumeClaude() {
+        guard !isClaudePaused, directClaudeEnabled else { return }
+        let networkReady = lastSystemWakeAt?.addingTimeInterval(claudeWakeDelay) ?? .distantPast
+        scheduleClaude(at: max(now(), networkReady))
     }
 #endif
 
@@ -277,3 +328,23 @@ final class ExternalProviderStore: ObservableObject {
     }
 #endif
 }
+
+#if !TOKENLY_CLAUDE_DEV
+/// Distributed notifications are held back while an app is inactive, which a menu bar app nearly
+/// always is; the selector API is the only one that can ask for immediate delivery.
+private final class DistributedNotificationObserver: NSObject {
+    private let handler: () -> Void
+
+    init(name: String, handler: @escaping () -> Void) {
+        self.handler = handler
+        super.init()
+        DistributedNotificationCenter.default().addObserver(
+            self, selector: #selector(receive(_:)), name: Notification.Name(name), object: nil,
+            suspensionBehavior: .deliverImmediately)
+    }
+
+    @objc private func receive(_ notification: Notification) { handler() }
+
+    deinit { DistributedNotificationCenter.default().removeObserver(self) }
+}
+#endif

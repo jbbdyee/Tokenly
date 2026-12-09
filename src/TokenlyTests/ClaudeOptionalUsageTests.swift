@@ -1238,6 +1238,117 @@ extension ClaudeOptionalUsageTests {
     }
 
     @MainActor
+    private func makePauseStore(_ clock: Clock, _ runner: SequenceRunner,
+                                wakeDelay: TimeInterval = 0) -> ExternalProviderStore {
+        let provider = ClaudeOptionalUsageProvider(
+            statusLine: MockStatusLine(result: .failure(.noData)),
+            route: .experimentalDirect(provider: ClaudeDirectUsageProvider(runner: runner, now: { clock.date }),
+                                       maxAge: 900),
+            now: { clock.date }, gate: ClaudeDirectRefreshGate(successInterval: 60))
+        let name = "tokenly.claude.pause.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: name)!
+        addTeardownBlock { defaults.removePersistentDomain(forName: name) }
+        let settings = ProviderDisplaySettings(defaults: defaults)
+        settings.showsClaude = true
+        return ExternalProviderStore(displaySettings: settings, now: { clock.date },
+                                     claudeWakeDelay: wakeDelay, providers: [.claude: provider])
+    }
+
+    @MainActor
+    func testScreenLockStopsAutomaticRefreshAndUnlockRefreshesAtOnce() async throws {
+        let clock = Clock()
+        let runner = SequenceRunner([.success(directJSON), .success(directJSON)])
+        let store = makePauseStore(clock, runner)
+        defer { store.handleSystemWillSleep() }
+        await (try XCTUnwrap(store.refresh(.claude))).value
+        // A lock arriving after the success cancels the 60 s timer; time passing while locked starts nothing.
+        store.handleScreenLocked(true)
+        XCTAssertTrue(store.isClaudePaused)
+        clock.date = clock.date.addingTimeInterval(600)
+        try await Task.sleep(nanoseconds: 300_000_000)
+        var calls = await runner.calls
+        XCTAssertEqual(calls, 1)
+        store.handleScreenLocked(false)
+        XCTAssertFalse(store.isClaudePaused)
+        for _ in 0..<50 { if await runner.calls >= 2 { break }; try await Task.sleep(nanoseconds: 20_000_000) }
+        calls = await runner.calls
+        XCTAssertEqual(calls, 2, "unlock refreshes without waiting for the next interval")
+    }
+
+    @MainActor
+    func testRequestRunningWhenTheScreenLocksFinishesButSchedulesNothing() async throws {
+        let clock = Clock()
+        let runner = SequenceRunner([.success(directJSON), .success(directJSON)])
+        let store = makePauseStore(clock, runner)
+        defer { store.handleSystemWillSleep() }
+        let running = try XCTUnwrap(store.refresh(.claude))
+        store.handleScreenLocked(true)
+        await running.value
+        XCTAssertEqual(store.claudeDirectStatus?.phase, .ready, "the running request is not cut off")
+        clock.date = clock.date.addingTimeInterval(600)
+        try await Task.sleep(nanoseconds: 300_000_000)
+        let calls = await runner.calls
+        XCTAssertEqual(calls, 1)
+    }
+
+    @MainActor
+    func testUnlockWithinSixtySecondsKeepsTheSpacing() async throws {
+        let clock = Clock()
+        let runner = SequenceRunner([.success(directJSON), .success(directJSON)])
+        let store = makePauseStore(clock, runner)
+        defer { store.handleSystemWillSleep() }
+        await (try XCTUnwrap(store.refresh(.claude))).value
+        store.handleScreenLocked(true)
+        clock.date = clock.date.addingTimeInterval(10)
+        store.handleScreenLocked(false)
+        try await Task.sleep(nanoseconds: 300_000_000)
+        let calls = await runner.calls
+        XCTAssertEqual(calls, 1, "a short lock does not add a request inside the 60 s spacing")
+    }
+
+    @MainActor
+    func testLockAndDisplaySleepMustBothEndBeforeRefreshing() async throws {
+        let clock = Clock()
+        let runner = SequenceRunner([.success(directJSON)])
+        let store = makePauseStore(clock, runner)
+        defer { store.handleSystemWillSleep() }
+        store.handleScreenLocked(true)
+        store.handleDisplayAsleep(true)
+        store.handleScreenLocked(false)
+        XCTAssertTrue(store.isClaudePaused)
+        try await Task.sleep(nanoseconds: 200_000_000)
+        var calls = await runner.calls
+        XCTAssertEqual(calls, 0)
+        store.handleDisplayAsleep(false)
+        XCTAssertFalse(store.isClaudePaused)
+        for _ in 0..<50 { if await runner.calls >= 1 { break }; try await Task.sleep(nanoseconds: 20_000_000) }
+        calls = await runner.calls
+        XCTAssertEqual(calls, 1)
+    }
+
+    @MainActor
+    func testUnlockRightAfterWakeStillWaitsForTheNetwork() async throws {
+        let clock = Clock()
+        let runner = SequenceRunner([.success(directJSON)])
+        let store = makePauseStore(clock, runner, wakeDelay: 0.4)
+        defer { store.handleSystemWillSleep() }
+        store.handleScreenLocked(true)
+        store.handleSystemWillSleep()
+        store.handleSystemDidWake()
+        store.handleScreenLocked(false)
+        try await Task.sleep(nanoseconds: 150_000_000)
+        var calls = await runner.calls
+        XCTAssertEqual(calls, 0, "unlock does not skip the wake delay")
+        // Unlocking after the delay has passed refreshes at once.
+        clock.date = clock.date.addingTimeInterval(1)
+        store.handleScreenLocked(true)
+        store.handleScreenLocked(false)
+        for _ in 0..<50 { if await runner.calls >= 1 { break }; try await Task.sleep(nanoseconds: 20_000_000) }
+        calls = await runner.calls
+        XCTAssertEqual(calls, 1)
+    }
+
+    @MainActor
     func testManualRefreshLiftsTransientWaitThroughStore() async throws {
         let clock = Clock()
         let runner = SequenceRunner([.failure(.network), .success(directJSON)])
