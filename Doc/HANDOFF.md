@@ -4,7 +4,7 @@ v0.5.0 이후 약점 검토에서 나온 작업을 아래 순서로 진행한다
 
 | 순서 | 작업 | 상태 |
 |---|---|---|
-| 1 | `scripts/test-all.sh`: 제품·개발 두 설정을 한 번에 검사 | 완료(미커밋) |
+| 1 | `scripts/test-all.sh`: 제품·개발 두 설정을 한 번에 검사 | 완료 |
 | 2 | CPU 측정: Claude 조회·시스템 위젯·Codex/AGY를 나눠 측정 | 대기 |
 | 3 | 늘 켜진 `TOKENLY_CLAUDE_PRODUCT_CANDIDATE` 플래그와 `#else` 죽은 코드 제거(5파일 27곳) | 대기 |
 | 4 | Xcode 프로젝트를 폴더 동기화 방식으로 전환(현재 objectVersion 56) | 대기 |
