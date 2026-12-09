@@ -18,6 +18,41 @@ v0.5.0 이후 약점 검토에서 나온 작업을 아래 순서로 진행한다
 - 사용자 결정: Claude 60초 조회 간격은 유지한다. 작업량과 관계없이 토큰이 빨리 줄어 간격을 늘리면 표시가 크게 어긋난다.
 - 제외: 비공식 API 의존(기능상 불가피), 다른 Mac 검증(개발자 Mac만 가능).
 
+### v0.5.1(9) 정식 릴리즈와 설치 (2026-12-09)
+
+**Git·Release:**
+- `fix/claude-cli-empty-cwd`(수정 + 0.5.1 버전·문서)를 `test`로 병합하고(`839f0fe`) `main`을 fast-forward한 뒤 Push했다.
+- 주석 태그 `v0.5.1` → `839f0fe`.
+- [GitHub Release v0.5.1](https://github.com/jbbdyee/Tokenly/releases/tag/v0.5.1)을 Latest로 게시했다.
+
+**빌드:**
+- 깨끗한 복제본(태그 `v0.5.1`)에서 `TOKENLY_PRESERVE_LAUNCHSERVICES=1 scripts/release.sh --final 0.5.1`로 빌드했고 모든 검사를 통과했다. 번들 helper에 `cwd: workDir`가 들어 있음을 확인했다.
+- ZIP SHA-256: `3390f30992dc45a596ed99bfda6eac3363a1154fe1959d4dff1243adbb9ce0e1`.
+- 공개 자산을 다시 내려받아 확인했다: 체크섬 OK, 로컬과 바이트 동일, 서명 OK, 빌드 9.
+
+**설치:**
+- 백업: `TokenlyRelease.noindex/backup-0.5.0-before-0.5.1-20261209/`(700). 앱, `settings.plist`, Application Support 2곳.
+- v0.5.0을 정상 종료하고 공개 ZIP 해제본으로 교체했다. 해제본과 동일, 서명 OK, 설정 파일 해시 그대로.
+
+**설치 후 측정(300초, 2단계와 같은 방법):**
+
+| 프로세스 | v0.5.0(600초) | v0.5.1(300초) |
+|---|---|---|
+| `rg` | 54.9초 | 관측 0 |
+| Tokenly 본체 | 9.35초 | 4.15초 |
+| `claude` CLI | 5.1초(1회 약 0.57초) | 1.77초(1회 약 0.35초) |
+| Node helper | 0.92초 | 0.54초 |
+| AGY·Codex | 0.80초 | 0.73초 |
+| **합계, 한 코어 평균** | **약 71초, 11.8%** | **약 7.2초, 2.4%** |
+
+- Claude 조회는 계속 성공했다(마지막 성공 11:49:11). 임시 폴더는 남지 않았다.
+- CLI가 빈 폴더에서 `git`을 잠깐 실행하는 것이 보였다(CPU 0에 가까움).
+- 앞으로 남은 비용은 본체 약 1.4%와 CLI 실행 약 0.6%다. 7번(statusLine으로 조회 생략)과 10번(helper 상주)은 이 수치를 기준으로 판단한다.
+
+**복구 방법:**
+1. Tokenly를 종료하고 `/Applications/Tokenly.app`을 지운다.
+2. 백업 폴더의 `Tokenly.app`이나 [v0.5.0 Release](https://github.com/jbbdyee/Tokenly/releases/tag/v0.5.0) ZIP을 `/Applications`에 넣는다.
+
 ### 2단계: CPU 측정과 Claude CLI 디스크 전체 탐색 수정 (2026-12-09)
 
 **측정 방법:**
