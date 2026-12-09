@@ -6,6 +6,7 @@ struct UsageMenuView: View {
     @ObservedObject var store: UsageStore
     @ObservedObject var externalStore: ExternalProviderStore
     @ObservedObject var displaySettings: ProviderDisplaySettings
+    @ObservedObject var updateChecker: UpdateChecker
     let settingsWindow: SettingsWindowManager
     @Environment(\.openSettings) private var openSettings
     @Environment(\.colorScheme) var colorScheme
@@ -39,6 +40,20 @@ struct UsageMenuView: View {
                     .frame(height: max(180, (NSScreen.main?.visibleFrame.height ?? 700) - 170))
             } else {
                 providerSections
+            }
+
+            if let release = updateChecker.available {
+                Divider()
+                Button { NSWorkspace.shared.open(release.url) } label: {
+                    Label(UpdateCheckCopy.available(tag: release.tag), systemImage: "arrow.down.circle")
+                        .font(.caption)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.borderless)
+                .help("GitHub Release 페이지를 브라우저에서 엽니다. 설치는 직접 합니다.")
+                .padding(.horizontal, 14)
+                .padding(.vertical, 9)
             }
 
             Divider()

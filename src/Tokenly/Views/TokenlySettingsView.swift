@@ -17,6 +17,7 @@ struct TokenlySettingsView: View {
     @ObservedObject var externalStore: ExternalProviderStore
     @ObservedObject var usageStore: UsageStore
     @ObservedObject var systemWidgets: SystemWidgetController
+    @ObservedObject var updateChecker: UpdateChecker
     @StateObject private var form = ServiceConnectionForm()
     private let adminKeys = KeychainAdminKeyStore()
 
@@ -59,6 +60,14 @@ struct TokenlySettingsView: View {
                 Button("로그인 항목 설정 열기") { SMAppService.openSystemSettingsLoginItems() }
                     .buttonStyle(.link)
             }
+            Divider()
+            Toggle("새 버전 확인", isOn: $updateChecker.isEnabled)
+            Text(UpdateCheckCopy.settingsStatus(isEnabled: updateChecker.isEnabled,
+                                                lastCheckAt: updateChecker.lastCheckAt,
+                                                outcome: updateChecker.lastOutcome,
+                                                available: updateChecker.available))
+                .font(.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
