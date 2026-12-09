@@ -5,7 +5,8 @@
 #   scripts/test-all.sh --quick    skip the Release and popover-fixture builds
 #
 # Checks, in order (the script stops at the first failure):
-#   1. git diff --check (whitespace in the working tree)
+#   1. git diff --check (whitespace in the working tree), and nothing unexpected in the app and test folders
+#      (both are Xcode synchronized folders: every file in them is compiled into or copied into the build)
 #   2. Claude usage helper Node tests (src/ClaudeUsageHelper)
 #   3. XCTest, product configuration (the flags in the Xcode project)
 #   4. XCTest, development configuration (adds TOKENLY_CLAUDE_DEV; these tests are invisible to step 3)
@@ -59,13 +60,30 @@ build() { # name configuration flags
     echo "ok"
 }
 
+# src/Tokenly and src/TokenlyTests are Xcode synchronized folders, so any file left there (a note, a draft, a scratch
+# script) silently ships in the app or the test bundle. Only these may be there; .DS_Store is ignored.
+unexpected_files() {
+    (cd "$ROOT/src" && find Tokenly TokenlyTests -type f ! -name .DS_Store \
+        ! -path 'Tokenly/*.swift' \
+        ! -path 'Tokenly/Info.plist' \
+        ! -path 'Tokenly/AGYStatusLineBridge.py' \
+        ! -path 'Tokenly/ClaudeStatusLineBridge.py' \
+        ! -path 'Tokenly/Assets.xcassets/*' \
+        ! -path 'TokenlyTests/*.swift' | sort)
+}
+
 # Build folders are kept (not deleted automatically) and cleared with /private/tmp on restart.
 report_output() { echo "output: $OUT ($(du -sh "$OUT" | cut -f1)); delete it when no longer needed"; }
 
 echo "Tokenly test-all → $OUT"
 
-step "1/6 git diff --check"
+step "1/6 git diff --check, app and test folder contents"
 git -C "$ROOT" diff --check || fail "git diff --check" "(output above)"
+unexpected="$(unexpected_files)"
+if [ -n "$unexpected" ]; then
+    echo "$unexpected" | sed 's/^/  src\//' >&2
+    fail "files above would be built into the app or tests; move them out of src/Tokenly and src/TokenlyTests" "(list above)"
+fi
 echo "ok"
 
 step "2/6 helper Node tests"
