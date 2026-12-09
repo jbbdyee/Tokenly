@@ -1,0 +1,94 @@
+#!/bin/bash
+# Run every check that a change must pass, in every build configuration the code is compiled in.
+#
+#   scripts/test-all.sh            all checks
+#   scripts/test-all.sh --quick    skip the Release and popover-fixture builds
+#
+# Checks, in order (the script stops at the first failure):
+#   1. git diff --check (whitespace in the working tree)
+#   2. Claude usage helper Node tests (src/ClaudeUsageHelper)
+#   3. XCTest, product configuration (the flags in the Xcode project)
+#   4. XCTest, development configuration (adds TOKENLY_CLAUDE_DEV; these tests are invisible to step 3)
+#   5. Release build
+#   6. Popover fixture build (TOKENLY_POPOVER_FIXTURE), compile only
+#
+# Build products and logs go to a temporary folder outside the repository (override with TOKENLY_TEST_DIR).
+# Nothing is installed, signed, committed or uploaded, and no real account is queried.
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+PROJECT="$ROOT/src/Tokenly.xcodeproj"
+OUT="${TOKENLY_TEST_DIR:-$(mktemp -d /private/tmp/tokenly-test-all.XXXXXX)}"
+mkdir -p "$OUT"
+quick=0
+case "${1:-}" in
+    "") ;;
+    --quick) quick=1 ;;
+    *) echo "usage: scripts/test-all.sh [--quick]" >&2; exit 64 ;;
+esac
+
+PRODUCT_FLAGS='$(inherited) TOKENLY_CLAUDE_PRODUCT_CANDIDATE'
+DEV_FLAGS="$PRODUCT_FLAGS TOKENLY_CLAUDE_DEV"
+FIXTURE_FLAGS="$PRODUCT_FLAGS TOKENLY_POPOVER_FIXTURE"
+
+step() { printf '\n== %s\n' "$1"; }
+fail() { echo "FAILED: $1 (log: $2)" >&2; exit 1; }
+
+xctest() { # name flags
+    local log="$OUT/test-$1.log"
+    if ! xcodebuild test -project "$PROJECT" -scheme Tokenly -destination 'platform=macOS' \
+        -derivedDataPath "$OUT/dd-$1" "SWIFT_ACTIVE_COMPILATION_CONDITIONS=$2" > "$log" 2>&1; then
+        grep -E '^Test case .* failed on|error:' "$log" | head -20 >&2 || true
+        fail "XCTest ($1)" "$log"
+    fi
+    local passed failed
+    passed=$(grep -c '^Test case .* passed on' "$log" || true)
+    failed=$(grep -c '^Test case .* failed on' "$log" || true)
+    [ "$passed" -gt 0 ] && [ "$failed" -eq 0 ] || fail "XCTest ($1): $passed passed, $failed failed" "$log"
+    echo "ok  $passed passed"
+}
+
+# Xcode registers every app it builds with LaunchServices; deleting a copy registered under the product ID can drop
+# the installed /Applications/Tokenly.app from macOS's app list (see release.sh). Build-only steps use their own ID.
+build() { # name configuration flags
+    local log="$OUT/build-$1.log"
+    xcodebuild build -project "$PROJECT" -scheme Tokenly -configuration "$2" -destination 'generic/platform=macOS' \
+        -derivedDataPath "$OUT/dd-$1" "SWIFT_ACTIVE_COMPILATION_CONDITIONS=$3" \
+        "PRODUCT_BUNDLE_IDENTIFIER=io.github.jbbdyee.tokenly.testall.$1" > "$log" 2>&1 \
+        || { grep -E 'error:' "$log" | head -20 >&2 || true; fail "$1 build" "$log"; }
+    echo "ok"
+}
+
+# Build folders are kept (not deleted automatically) and cleared with /private/tmp on restart.
+report_output() { echo "output: $OUT ($(du -sh "$OUT" | cut -f1)); delete it when no longer needed"; }
+
+echo "Tokenly test-all → $OUT"
+
+step "1/6 git diff --check"
+git -C "$ROOT" diff --check || fail "git diff --check" "(output above)"
+echo "ok"
+
+step "2/6 helper Node tests"
+(cd "$ROOT/src/ClaudeUsageHelper" && node --test > "$OUT/node.log" 2>&1) || fail "Node tests" "$OUT/node.log"
+grep -E '^ℹ (pass|fail) ' "$OUT/node.log" | tr '\n' ' '; echo
+
+step "3/6 XCTest, product configuration"
+xctest product "$PRODUCT_FLAGS"
+
+step "4/6 XCTest, development configuration (TOKENLY_CLAUDE_DEV)"
+xctest dev "$DEV_FLAGS"
+
+if [ "$quick" -eq 1 ]; then
+    printf '\n== 5-6/6 skipped (--quick)\n\nall checks passed (quick)\n'
+    report_output
+    exit 0
+fi
+
+step "5/6 Release build"
+build release Release "$PRODUCT_FLAGS"
+
+step "6/6 popover fixture build (TOKENLY_POPOVER_FIXTURE)"
+build fixture Release "$FIXTURE_FLAGS"
+
+printf '\nall checks passed\n'
+report_output
