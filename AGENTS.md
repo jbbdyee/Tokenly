@@ -4,7 +4,7 @@
 
 - Git 저장소: 이 `AGENTS.md`가 있는 디렉터리(프로젝트 루트)
 - Xcode 프로젝트: `src/Tokenly.xcodeproj`; 앱 소스: `src/Tokenly/`; 테스트: `src/TokenlyTests/`; 문서: `Doc/`(README 이미지는 `Doc/images/`)
-- 앱 번들에 들어가는 Claude 사용량 helper(Node): `src/ClaudeUsageHelper/`. 릴리스·패키징 스크립트: `scripts/`(`release.sh`, `package-claude-helper.sh`, `build-popover-fixture.sh`).
+- 앱 번들에 들어가는 Claude 사용량 helper(Node): `src/ClaudeUsageHelper/`. 릴리스·패키징 스크립트: `scripts/`(`release.sh`, `package-claude-helper.sh`, `build-popover-fixture.sh`, `test-all.sh`).
 - 시안·일회성 실험 스크립트·단계별 스크린샷은 저장소에 두지 않는다(2026-11-09 정리, 이전 자료는 Git 이력 `4fb4a59`). 실험 산출물은 저장소 밖 임시 경로에 만든다.
 - 백업·릴리스용 `.noindex` 폴더는 앱 소스가 아니다. 별도 요청 없이 이동하거나 정리하지 않는다. `TokenlyRelease.noindex/claude-node-archives/`는 `release.sh`가 읽으므로 지우지 않는다.
 
@@ -21,6 +21,7 @@
 - 이 프로젝트는 새 Swift 파일을 자동 등록하지 않는다. `src/Tokenly.xcodeproj/project.pbxproj`의 파일 참조, 그룹, 앱 타깃 Sources 등록을 함께 확인한다.
 - 가능하면 `xcodebuild -project src/Tokenly.xcodeproj -scheme Tokenly -configuration Debug -destination 'generic/platform=macOS' -derivedDataPath <저장소 밖 임시 경로> build`를 실행하고 Release도 확인한다.
 - 기존 테스트는 같은 프로젝트·스킴의 `TokenlyTests`를 `xcodebuild test`로 실행한다. 새 동작에는 결과를 검증하는 테스트를 추가한다.
+- 변경을 마치면 `scripts/test-all.sh`로 전체 검사를 한 번에 실행한다. 공백 검사, helper Node 테스트, 제품·개발(`TOKENLY_CLAUDE_DEV`) 두 설정의 XCTest, Release 빌드, 팝오버 fixture 빌드가 들어 있다. 개발 설정 전용 테스트는 제품 설정 실행에 보이지 않는다(2026-12 경로 오류 사례). 반복 확인에는 빌드를 생략하는 `--quick`을 쓸 수 있다.
 - 빌드 산출물과 테스트 로그는 저장소 밖의 임시 경로에 둔다. 실패 시 기존 환경 문제와 변경에 따른 문제를 구분해 기록한다.
 
 ## 역할과 기록

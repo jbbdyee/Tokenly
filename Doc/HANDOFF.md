@@ -1,3 +1,45 @@
+## 경량화·구조 정리 계획 (2026-12-09 사용자 확정)
+
+v0.5.0 이후 약점 검토에서 나온 작업을 아래 순서로 진행한다. 단계마다 별도 브랜치를 쓰고, 커밋·병합은 단계별로 승인을 받는다. 모두 끝나면 v0.6.0 출시를 제안한다.
+
+| 순서 | 작업 | 상태 |
+|---|---|---|
+| 1 | `scripts/test-all.sh`: 제품·개발 두 설정을 한 번에 검사 | 완료(미커밋) |
+| 2 | CPU 측정: Claude 조회·시스템 위젯·Codex/AGY를 나눠 측정 | 대기 |
+| 3 | 늘 켜진 `TOKENLY_CLAUDE_PRODUCT_CANDIDATE` 플래그와 `#else` 죽은 코드 제거(5파일 27곳) | 대기 |
+| 4 | Xcode 프로젝트를 폴더 동기화 방식으로 전환(현재 objectVersion 56) | 대기 |
+| 5 | `UsageMenuView.swift`(1,162줄) 섹션별 분리 | 대기 |
+| 6 | 화면 잠김·꺼짐 동안 Claude 조회 쉬기, 풀리면 즉시 조회 | 대기 |
+| 7 | 최근 statusLine 값이 있으면 직접 조회 생략(2번 측정 후 결정) | 대기 |
+| 8 | 앱 안 새 버전 알림(GitHub 최신 Release, 하루 1회, 설정에서 끔) | 대기 |
+| 9 | `TOKENLY_CLAUDE_DEV`(9파일 103곳)를 실행 시 설정으로 전환 | 대기 |
+| 10 | helper 상주(2번 측정 결과상 필요할 때만) | 대기 |
+
+- 사용자 결정: Claude 60초 조회 간격은 유지한다. 작업량과 관계없이 토큰이 빨리 줄어 간격을 늘리면 표시가 크게 어긋난다.
+- 제외: 비공식 API 의존(기능상 불가피), 다른 Mac 검증(개발자 Mac만 가능).
+
+### 1단계: `scripts/test-all.sh` (2026-12-09)
+
+- 순서대로 실행하고 첫 실패에서 멈춘다:
+  1. `git diff --check`
+  2. helper Node 테스트
+  3. XCTest 제품 설정
+  4. XCTest 개발 설정(`TOKENLY_CLAUDE_DEV` 추가)
+  5. Release 빌드
+  6. 팝오버 fixture 빌드
+- `--quick`은 5·6을 생략한다.
+- XCTest는 통과·실패 개수를 세어, 0개 통과도 실패로 본다.
+- 빌드 단계(5·6)는 임시 번들 ID `io.github.jbbdyee.tokenly.testall.<이름>`을 쓴다. 정식 ID 사본이 LaunchServices에 등록되는 것을 피하려는 것이다(`release.sh`와 같은 이유).
+- 출력은 저장소 밖 `/private/tmp/tokenly-test-all.*`(또는 `TOKENLY_TEST_DIR`)에 둔다. 자동 삭제하지 않고 끝에 경로와 크기를 알린다. 전체 실행은 약 800MB다.
+- 확인한 사실:
+  - 개발 설정에서도 전체 XCTest가 통과한다(제품 488개, 개발 492개). 개발 설정 전용 테스트가 4개 더 있다.
+  - XCTest 호스트 앱은 정식 ID로 빌드되지만, 그런 임시 빌드를 지운 뒤에도 `/Applications/Tokenly.app`은 LaunchServices·Spotlight에 정상 등록돼 있었다.
+- 검증 결과:
+  - 전체 실행: 모두 통과(Node 21, 제품 488, 개발 492, Release, fixture)
+  - `--quick` 통과
+  - 잘못된 옵션은 종료 코드 64
+- 문서: AGENTS.md(변경 후 `test-all.sh` 실행 규칙), README(빌드와 테스트 명령)에 추가했다.
+
 ## v0.5.0(8) 정식 릴리즈 (2026-12-05)
 
 **Git·Release(사용자 승인):**
