@@ -19,16 +19,11 @@ extension UsageMenuView {
     }
 
     var claudeStatus: String? {
-#if !TOKENLY_CLAUDE_DEV
         UsagePopoverCopy.claudeStatus(externalStore.state(for: .claude), direct: externalStore.claudeDirectStatus)
-#else
-        UsagePopoverCopy.claudeStatus(externalStore.state(for: .claude))
-#endif
     }
 
     var claudeDetails: some View {
         VStack(alignment: .leading, spacing: 9) {
-#if !TOKENLY_CLAUDE_DEV
             if let direct = externalStore.claudeDirectStatus,
                let notice = UsagePopoverCopy.claudeDirectDetail(direct, manual: externalStore.claudeManualRetry) {
                 Text(notice).font(.caption).foregroundStyle(.orange)
@@ -39,7 +34,6 @@ extension UsageMenuView {
                     .fixedSize(horizontal: false, vertical: true)
                     .help(CompactDateTime.fullString(for: failed))
             }
-#endif
             switch externalStore.state(for: .claude) {
             case .idle: Text(UsagePopoverCopy.claudeIdleDetail).font(.caption).foregroundStyle(.secondary)
             case .loading: ProgressView(UsagePopoverCopy.claudeLoadingDetail).controlSize(.small).font(.caption)
@@ -64,18 +58,6 @@ extension UsageMenuView {
     }
 
     func claudeReceipt(_ snapshot: ExternalUsageSnapshot) -> String {
-#if TOKENLY_CLAUDE_DEV
-        if ClaudeDevelopmentConfiguration.isEnabled,
-           let direct = snapshot.sourceTimes[.directCLI] {
-            let prefix = ClaudeDevelopmentConfiguration.isMock ? "가상 SDK 조회" : "SDK 조회"
-            var pieces = ["\(prefix) 마지막 성공 \(CompactDateTime.string(for: direct))"]
-            if let feed = snapshot.sourceTimes[.statusLine] {
-                pieces.append("상태줄 마지막 수신 \(CompactDateTime.string(for: feed))")
-            }
-            return pieces.joined(separator: " · ")
-        }
-#endif
-#if !TOKENLY_CLAUDE_DEV
         if let direct = snapshot.sourceTimes[.directCLI] {
             // "조회": when Tokenly last asked. The CLI may answer from its own stored snapshot, so this is
             // not the time Anthropic last updated the numbers (2026-11-06 record).
@@ -86,9 +68,6 @@ extension UsageMenuView {
             return receipt
         }
         return "상태줄 데이터 · 마지막 수신 \(CompactDateTime.string(for: snapshot.fetchedAt))"
-#else
-        return "마지막 수신 \(CompactDateTime.string(for: snapshot.fetchedAt))"
-#endif
     }
 
     @ViewBuilder

@@ -263,7 +263,7 @@ AGY CLI ─statusLine─▶ Tokenly --statusline agy ─▶ agy-quota.json ─(�
 ```sh
 open src/Tokenly.xcodeproj          # Tokenly 스킴 실행(⌘R), 테스트(⌘U)
 xcodebuild -project src/Tokenly.xcodeproj -scheme Tokenly test
-scripts/test-all.sh                 # 전체 검사: 공백, helper Node, 제품·개발 설정 XCTest, Release·fixture 빌드 (--quick: 빌드 생략)
+scripts/test-all.sh                 # 전체 검사: 공백, helper Node, XCTest, Release·fixture 빌드 (--quick: 빌드 생략)
 scripts/release.sh                  # 개발 확인: Release universal 빌드 → ad-hoc 서명 → 검증 → ZIP·SHA-256
 scripts/release.sh --final <버전>   # 배포용: 깨끗한 작업 트리, Info.plist·CHANGELOG 버전 일치가 필요
 ```

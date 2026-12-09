@@ -8,10 +8,9 @@
 #   1. git diff --check (whitespace in the working tree), and nothing unexpected in the app and test folders
 #      (both are Xcode synchronized folders: every file in them is compiled into or copied into the build)
 #   2. Claude usage helper Node tests (src/ClaudeUsageHelper)
-#   3. XCTest, product configuration (the flags in the Xcode project)
-#   4. XCTest, development configuration (adds TOKENLY_CLAUDE_DEV; these tests are invisible to step 3)
-#   5. Release build
-#   6. Popover fixture build (TOKENLY_POPOVER_FIXTURE), compile only
+#   3. XCTest (the flags in the Xcode project), counted from the result bundle (.xcresult), not the log
+#   4. Release build
+#   5. Popover fixture build (TOKENLY_POPOVER_FIXTURE), compile only
 #
 # Build products and logs go to a temporary folder outside the repository (override with TOKENLY_TEST_DIR).
 # Nothing is installed, signed, committed or uploaded, and no real account is queried.
@@ -29,24 +28,33 @@ case "${1:-}" in
 esac
 
 PRODUCT_FLAGS='$(inherited)'
-DEV_FLAGS="$PRODUCT_FLAGS TOKENLY_CLAUDE_DEV"
 FIXTURE_FLAGS="$PRODUCT_FLAGS TOKENLY_POPOVER_FIXTURE"
 
 step() { printf '\n== %s\n' "$1"; }
 fail() { echo "FAILED: $1 (log: $2)" >&2; exit 1; }
 
 xctest() { # name flags
-    local log="$OUT/test-$1.log"
+    local log="$OUT/test-$1.log" bundle="$OUT/test-$1.xcresult" summary="$OUT/test-$1-summary.json"
+    rm -rf "$bundle" # xcodebuild refuses to overwrite an existing result bundle (TOKENLY_TEST_DIR may be reused)
     if ! xcodebuild test -project "$PROJECT" -scheme Tokenly -destination 'platform=macOS' \
-        -derivedDataPath "$OUT/dd-$1" "SWIFT_ACTIVE_COMPILATION_CONDITIONS=$2" > "$log" 2>&1; then
+        -derivedDataPath "$OUT/dd-$1" -resultBundlePath "$bundle" \
+        "SWIFT_ACTIVE_COMPILATION_CONDITIONS=$2" > "$log" 2>&1; then
         grep -E '^Test case .* failed on|error:' "$log" | head -20 >&2 || true
         fail "XCTest ($1)" "$log"
     fi
-    local passed failed
-    passed=$(grep -c '^Test case .* passed on' "$log" || true)
-    failed=$(grep -c '^Test case .* failed on' "$log" || true)
-    [ "$passed" -gt 0 ] && [ "$failed" -eq 0 ] || fail "XCTest ($1): $passed passed, $failed failed" "$log"
-    echo "ok  $passed passed"
+    # Count from the result bundle, not the log: parallel test processes share the log, and another message can
+    # land in the middle of a "Test case ... passed" line and split it (seen 2026-12-09: 503 ran, 502 lines matched).
+    xcrun xcresulttool get test-results summary --path "$bundle" > "$summary" 2>> "$log" \
+        || fail "XCTest ($1): could not read the result bundle" "$log"
+    local result passed failed skipped lines
+    result=$(plutil -extract result raw -o - "$summary")
+    passed=$(plutil -extract passedTests raw -o - "$summary")
+    failed=$(plutil -extract failedTests raw -o - "$summary")
+    skipped=$(plutil -extract skippedTests raw -o - "$summary")
+    [ "$result" = Passed ] && [ "$passed" -gt 0 ] && [ "$failed" -eq 0 ] \
+        || fail "XCTest ($1): $result, $passed passed, $failed failed" "$log"
+    lines=$(grep -c '^Test case .* passed on' "$log" || true)
+    echo "ok  $passed passed, $skipped skipped (log lines matched: $lines)"
 }
 
 # Xcode registers every app it builds with LaunchServices; deleting a copy registered under the product ID can drop
@@ -77,7 +85,7 @@ report_output() { echo "output: $OUT ($(du -sh "$OUT" | cut -f1)); delete it whe
 
 echo "Tokenly test-all → $OUT"
 
-step "1/6 git diff --check, app and test folder contents"
+step "1/5 git diff --check, app and test folder contents"
 git -C "$ROOT" diff --check || fail "git diff --check" "(output above)"
 unexpected="$(unexpected_files)"
 if [ -n "$unexpected" ]; then
@@ -86,26 +94,23 @@ if [ -n "$unexpected" ]; then
 fi
 echo "ok"
 
-step "2/6 helper Node tests"
+step "2/5 helper Node tests"
 (cd "$ROOT/src/ClaudeUsageHelper" && node --test > "$OUT/node.log" 2>&1) || fail "Node tests" "$OUT/node.log"
 grep -E '^ℹ (pass|fail) ' "$OUT/node.log" | tr '\n' ' '; echo
 
-step "3/6 XCTest, product configuration"
+step "3/5 XCTest"
 xctest product "$PRODUCT_FLAGS"
 
-step "4/6 XCTest, development configuration (TOKENLY_CLAUDE_DEV)"
-xctest dev "$DEV_FLAGS"
-
 if [ "$quick" -eq 1 ]; then
-    printf '\n== 5-6/6 skipped (--quick)\n\nall checks passed (quick)\n'
+    printf '\n== 4-5/5 skipped (--quick)\n\nall checks passed (quick)\n'
     report_output
     exit 0
 fi
 
-step "5/6 Release build"
+step "4/5 Release build"
 build release Release "$PRODUCT_FLAGS"
 
-step "6/6 popover fixture build (TOKENLY_POPOVER_FIXTURE)"
+step "5/5 popover fixture build (TOKENLY_POPOVER_FIXTURE)"
 build fixture Release "$FIXTURE_FLAGS"
 
 printf '\nall checks passed\n'
