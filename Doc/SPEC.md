@@ -40,7 +40,7 @@ CPU·RAM·Disk·GPU·Battery 및 AI 메뉴 막대 항목의 창 스타일 팝오
 
 **이번 정적·Mock 검증:** Node 정책 11개, 일반 전체 XCTest 454개, 개발 플래그 관련 XCTest 44개가 통과했다. 일반 Debug·Release 빌드와 임시 ID의 릴리즈 개발 ZIP·앱/Node ad-hoc 서명·SHA-256 검증에 성공했다. 실제 계정 조회/설치 앱 실행은 0회다.
 
-일반 Xcode Debug·Release 앱 타깃과 테스트 타깃이 Claude SDK 제품 경로를 기본 포함한다(2026-12-09부터 별도 플래그 없이 항상 포함. 이전에는 `TOKENLY_CLAUDE_PRODUCT_CANDIDATE`로 켰다). 이는 개발용 `TOKENLY_CLAUDE_DEV`의 Mock·2회/3회 예약 제한과 별개다. 실제 사용량 네트워크 조회의 기본 조건은 성공 완료 후 최소 60초이며 화면 표시 갱신과 구분한다. 번들 Node 24.22.1 arm64/x64와 SDK 0.3.169가 유효하고 공식 외부 Claude CLI가 있으면 제품 Provider를 구성한다. CLI/번들 누락, 인증·권한·SDK 오류, 미지원 데이터는 마지막 성공값 또는 statusLine 대체를 유지한다. 체크포인트는 번들 ID별 비민감 경로에 저장하고 single-flight·재시작 제한·백오프·자동 중단을 유지한다. `scripts/release.sh` 개발 점검/정식 빌드 경로는 Node·SDK를 ZIP에 포함하도록 준비했다. 릴리즈 스크립트 개발 점검은 임시 번들 ID를 ZIP까지 유지하며, 가짜 상태줄 입력을 임시 HOME에서만 시험한다. 앱/Node ad-hoc 서명·압축 해제 후 동일성·체크섬을 확인했다. 실제 계정 조회와 설치는 하지 않았다. 설치된 v0.3.0은 여전히 기존 바이너리이며 변경되지 않았다.
+일반 Xcode Debug·Release 앱 타깃과 테스트 타깃이 Claude SDK 제품 경로를 기본 포함한다(2026-12-09부터 별도 플래그 없이 항상 포함. 이전에는 `TOKENLY_CLAUDE_PRODUCT_CANDIDATE`로 켰다). 개발용 `TOKENLY_CLAUDE_DEV` 빌드(Mock·1~3회 예약 제한·1분 실험)는 2026-12-09 코드에서 지웠다(TODO 9). 실제 사용량 네트워크 조회의 기본 조건은 성공 완료 후 최소 60초이며 화면 표시 갱신과 구분한다. 번들 Node 24.22.1 arm64/x64와 SDK 0.3.169가 유효하고 공식 외부 Claude CLI가 있으면 제품 Provider를 구성한다. CLI/번들 누락, 인증·권한·SDK 오류, 미지원 데이터는 마지막 성공값 또는 statusLine 대체를 유지한다. 체크포인트는 번들 ID별 비민감 경로에 저장하고 single-flight·재시작 제한·백오프·자동 중단을 유지한다. `scripts/release.sh` 개발 점검/정식 빌드 경로는 Node·SDK를 ZIP에 포함하도록 준비했다. 릴리즈 스크립트 개발 점검은 임시 번들 ID를 ZIP까지 유지하며, 가짜 상태줄 입력을 임시 HOME에서만 시험한다. 앱/Node ad-hoc 서명·압축 해제 후 동일성·체크섬을 확인했다. 실제 계정 조회와 설치는 하지 않았다. 설치된 v0.3.0은 여전히 기존 바이너리이며 변경되지 않았다.
 
 ## Claude 1분 정식 통합 후보 (2026-11-02)
 
@@ -49,6 +49,8 @@ CPU·RAM·Disk·GPU·Battery 및 AI 메뉴 막대 항목의 창 스타일 팝오
 실험 브랜치의 `TOKENLY_CLAUDE_PRODUCT_CANDIDATE` 빌드는 공식 Agent SDK 0.3.169과 번들 Node를 사용해 Claude를 성공 완료 후 최소 60초 조건으로 자동 조회한다. Claude Code를 열 필요는 없으며 화면 표시 갱신과 실제 SDK 네트워크 조회를 구분한다. 개발용 번들 ID·수동 환경 플래그·2회/3회 예약 한도는 후보 경로에 없다. 후보 체크포인트는 번들 ID별 Application Support 경로에 격리한다. 영속 체크포인트, 단일 실행, 일시 오류 백오프, 인증·권한·요청 제한·SDK/불명확 오류 자동 중단, 기존 statusLine 대체 경로를 유지한다. 외부 공식 Claude CLI/로그인이 없거나 번들 검증 실패 시 statusLine만 사용한다. 현재 설치된 v0.3.0은 변경되지 않았다. 후보 앱은 실제 계정으로 실행하지 않았다. 아래의 300초/보류 설명은 이전 실험 시점의 기록이다.
 
 ## Claude SDK 이식형 개발 앱 (2026-11-01)
+
+이 절부터 이어지는 개발 앱·Mock·1분 실험 기록은 당시 기록이다. 이 경로(`TOKENLY_CLAUDE_DEV`)는 2026-12-09 코드에서 지웠다(TODO 9).
 
 정식 v0.3.0에는 적용하지 않는다. 별도 번들 ID `io.github.jbbdyee.tokenly.claudebundle.20261101`의 개발 앱에는 공식 Node 24.22.1 arm64·x64 범용 실행 파일, SDK 0.3.169, 최소 helper를 포함한다. Node는 `Contents/MacOS`, JavaScript와 SDK는 `Contents/Resources/ClaudeUsageSDK`에 둔다. 기본 상태에서는 SDK 경로가 비활성이며 개발 컴파일 플래그와 명시적 활성화 변수, 해당 번들 ID, 외부 공식 Claude CLI 경로가 모두 필요하다. CLI가 없거나 번들 파일·권한·SDK 버전이 맞지 않으면 statusLine으로 돌아간다. 기존 SDK 성공 후 300초 후보 정책을 유지하고 화면 표시 갱신과 실제 SDK 네트워크 조회를 구분한다. 60초 2회 실험 성공은 상시 1분 조회 활성화 근거로 삼지 않는다.
 
