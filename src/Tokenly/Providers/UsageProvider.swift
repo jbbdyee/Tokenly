@@ -31,12 +31,16 @@ struct CodexRequestError: Equatable {
 
     let code: Int?
     let reason: String?
+    /// Codex says its sign-in is gone (HTTP 401, `token_revoked`, an invalidated OAuth token). Judged on the
+    /// whole message before it is cut, because the marker often sits past the first 120 characters.
+    let needsLogin: Bool
     /// The codex executable Tokenly ran, with the home folder shown as `~`.
     var cliPath: String?
 
     init(code: Int? = nil, reason: String? = nil, cliPath: String? = nil) {
         self.code = code
         self.reason = reason.flatMap(Self.sanitize)
+        self.needsLogin = code == 401 || reason.map(Self.mentionsExpiredLogin) == true
         self.cliPath = cliPath
     }
 
@@ -55,7 +59,9 @@ struct CodexRequestError: Equatable {
 
     var userMessage: String {
         var text: String
-        if isUnsupported {
+        if needsLogin {
+            text = "Codex 로그인이 만료됐습니다 · 터미널에서 codex login"
+        } else if isUnsupported {
             text = "Codex CLI가 사용량 요청을 지원하지 않습니다. Codex CLI를 업데이트해 주세요."
         } else if let reason {
             text = "Codex가 사용량 요청을 거절했습니다: \(reason)"
@@ -69,6 +75,12 @@ struct CodexRequestError: Equatable {
     static func displayPath(_ path: String, home: String = NSHomeDirectory()) -> String {
         guard !home.isEmpty, path.hasPrefix(home + "/") else { return path }
         return "~" + path.dropFirst(home.count)
+    }
+
+    static func mentionsExpiredLogin(_ raw: String) -> Bool {
+        let text = raw.lowercased()
+        return text.contains("token_revoked") || text.contains("invalidated oauth token")
+            || text.range(of: #"(?<![0-9])401(?![0-9])"#, options: .regularExpression) != nil
     }
 
     static func sanitize(_ raw: String) -> String? {

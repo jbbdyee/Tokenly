@@ -128,13 +128,14 @@ final class ClaudeDirectUsageTests: XCTestCase {
     }
 
     /// v0.6.0 said "현재 초기화 없음" here while the Claude app listed a free reset: nothing read is unknown.
-    func testNullResetKeysAreUnknownNotNone() throws {
+    /// v0.6.1 blamed Tokenly ("읽지 못했습니다") although Claude had sent null: say Claude sent nothing.
+    func testNullResetKeysAreUnknownAndNotSent() throws {
         let result = try parse(#"{"rate_limits_available":true,"rate_limits":{"# + base +
                                #","cedar_ember":null,"juniper_tide":null,"extra_usage":{"is_enabled":false,"utilization":null}}}"#)
-        XCTAssertEqual(result.extras.limitResets, .empty)
+        XCTAssertEqual(result.extras.limitResets, .blank)
         XCTAssertEqual(ClaudeResetText.countText(result.extras.limitResets, now: received), "확인 불가")
         XCTAssertEqual(ClaudeResetText.detailLines(result.extras.limitResets, now: received),
-                       [ClaudeResetText.unreadable])
+                       [ClaudeResetText.notSent])
         XCTAssertEqual(result.extras.extraUsage, ClaudeExtraUsage(isEnabled: false, usedPercent: nil))
         XCTAssertEqual(ClaudeResetText.extraUsageText(result.extras.extraUsage!), "꺼짐")
     }
@@ -168,13 +169,13 @@ final class ClaudeDirectUsageTests: XCTestCase {
         let available = try resets(#"{"eligible":true,"available":true,"resets_per_week":1}"#)
         XCTAssertEqual(ClaudeResetText.countText(available, now: now), "세션 초기화 가능")
         XCTAssertEqual(ClaudeResetText.detailLines(available, now: now),
-                       [ClaudeResetText.unreadable, "세션 한도 초기화: 지금 사용 가능"])
+                       [ClaudeResetText.notSent, "세션 한도 초기화: 지금 사용 가능"])
         let later = try resets(#"{"eligible":true,"available":false,"next_available_at":"2027-01-07T03:00:00Z"}"#)
         XCTAssertEqual(ClaudeResetText.countText(later, now: now), "확인 불가")
         XCTAssertEqual(ClaudeResetText.detailLines(later, now: now, timeZone: zone),
-                       [ClaudeResetText.unreadable, "세션 한도 초기화: 1월 7일 오후 12:00 이후 가능"])
+                       [ClaudeResetText.notSent, "세션 한도 초기화: 1월 7일 오후 12:00 이후 가능"])
         let ineligible = try resets(#"{"eligible":false,"available":true}"#)
-        XCTAssertEqual(ineligible, .empty)
+        XCTAssertEqual(ineligible, .blank)
     }
 
     func testResetsAreNoneOnlyWhenEveryReadGrantIsUsedOrExpired() throws {
@@ -187,6 +188,11 @@ final class ClaudeDirectUsageTests: XCTestCase {
         let unreadable = try parse(#"{"rate_limits_available":true,"rate_limits":{"# + base + #","cedar_ember":{"grants":["# +
             #"{"label":"전체 초기화","left":1,"expires_at":"2027-01-10T00:00:00Z"}]}}}"#)
         XCTAssertEqual(ClaudeResetText.countText(unreadable.extras.limitResets, now: now), "확인 불가")
+        XCTAssertEqual(ClaudeResetText.detailLines(unreadable.extras.limitResets, now: now), [ClaudeResetText.unreadable])
+        // Something other than an object or null is also unreadable, not "not sent".
+        let odd = try parse(#"{"rate_limits_available":true,"rate_limits":{"# + base + #","cedar_ember":[1]}}"#)
+        XCTAssertEqual(odd.extras.limitResets, .empty)
+        XCTAssertEqual(ClaudeResetText.detailLines(odd.extras.limitResets, now: now), [ClaudeResetText.unreadable])
     }
 
     func testModelWindowsAndExtraUsagePercent() throws {
@@ -226,7 +232,7 @@ final class ClaudeDirectUsageTests: XCTestCase {
     func testExtrasFollowDirectFreshness() throws {
         var selection = ClaudeUsageSelection()
         selection.accept(try parse(#"{"rate_limits_available":true,"rate_limits":{"# + base + #","cedar_ember":null}}"#))
-        XCTAssertEqual(selection.extras(now: received.addingTimeInterval(900), directMaxAge: 900)?.limitResets, .empty)
+        XCTAssertEqual(selection.extras(now: received.addingTimeInterval(900), directMaxAge: 900)?.limitResets, .blank)
         XCTAssertNil(selection.extras(now: received.addingTimeInterval(901), directMaxAge: 900))
     }
 }
