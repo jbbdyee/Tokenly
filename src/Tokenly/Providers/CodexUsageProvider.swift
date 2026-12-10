@@ -20,7 +20,15 @@ struct CodexUsageProvider: UsageProvider {
         guard let executable = executableURL ?? Self.findCLI() else {
             throw UsageProviderError.cliUnavailable
         }
+        do {
+            return try requestUsage(from: executable)
+        } catch UsageProviderError.requestFailed(var error) {
+            error.cliPath = CodexRequestError.displayPath(executable.path)
+            throw UsageProviderError.requestFailed(error)
+        }
+    }
 
+    private func requestUsage(from executable: URL) throws -> UsageSnapshot {
         let process = Process()
         process.executableURL = executable
         process.arguments = ["app-server", "--listen", "stdio://"]
@@ -49,12 +57,12 @@ struct CodexUsageProvider: UsageProvider {
                   "params": ["clientInfo": ["name": "tokenly", "title": "Tokenly", "version": Self.clientVersion]]],
                  to: input.fileHandleForWriting)
         let initialized = try readResponse(id: 1, from: &reader, deadline: deadline)
-        guard initialized["error"] == nil else { throw UsageProviderError.requestFailed }
+        if let error = initialized["error"] { throw UsageProviderError.requestFailed(CodexRequestError(rpcError: error)) }
 
         try send(["method": "initialized"], to: input.fileHandleForWriting)
         try send(["method": "account/rateLimits/read", "id": 2], to: input.fileHandleForWriting)
         let response = try readResponse(id: 2, from: &reader, deadline: deadline)
-        guard response["error"] == nil else { throw UsageProviderError.requestFailed }
+        if let error = response["error"] { throw UsageProviderError.requestFailed(CodexRequestError(rpcError: error)) }
         let data = try JSONSerialization.data(withJSONObject: response)
         return try CodexRateLimitParser.parse(data)
     }
@@ -122,9 +130,10 @@ enum CodexRateLimitParser {
         let envelope: Envelope
         do { envelope = try JSONDecoder().decode(Envelope.self, from: data) }
         catch { throw UsageProviderError.invalidResponse }
-        guard envelope.error == nil, let result = envelope.result else {
-            throw UsageProviderError.requestFailed
+        if let error = envelope.error {
+            throw UsageProviderError.requestFailed(CodexRequestError(code: error.code, reason: error.message))
         }
+        guard let result = envelope.result else { throw UsageProviderError.requestFailed(CodexRequestError()) }
         let bucket = result.rateLimitsByLimitId?["codex"] ?? result.rateLimits
         let resetCredits = result.rateLimitResetCredits.flatMap { summary -> RateLimitResetCredits? in
             guard let count = summary.availableCount, count >= 0 else { return nil }
@@ -157,7 +166,7 @@ enum CodexRateLimitParser {
         let result: Result?
         let error: RPCError?
     }
-    private struct RPCError: Decodable { let code: Int? }
+    private struct RPCError: Decodable { let code: Int?; let message: String? }
     private struct Result: Decodable {
         let rateLimits: Bucket?
         let rateLimitsByLimitId: [String: Bucket]?
