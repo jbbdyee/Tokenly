@@ -68,9 +68,12 @@ struct ClaudeExtraUsage: Equatable {
 enum ClaudeLimitResets: Equatable {
     /// Neither key was in the response (older CLI or a changed response).
     case notReported
-    case reported(grants: [ClaudeResetGrant], sessionReset: ClaudeSessionReset?)
+    /// `grants` nil = `cedar_ember` came as null or was left out, so Claude sent no grant information;
+    /// an empty list = it sent something, but no grant in it could be read.
+    case reported(grants: [ClaudeResetGrant]?, sessionReset: ClaudeSessionReset?)
 
     static let empty = ClaudeLimitResets.reported(grants: [], sessionReset: nil)
+    static let blank = ClaudeLimitResets.reported(grants: nil, sessionReset: nil)
 }
 
 struct ClaudeResetGrant: Equatable {
@@ -91,7 +94,7 @@ struct ClaudeSessionReset: Equatable {
 extension ClaudeLimitResets {
     /// Grants that still have resets left and have not ended, soonest end first (no end date last).
     func usableGrants(now: Date) -> [ClaudeResetGrant] {
-        guard case .reported(let grants, _) = self else { return [] }
+        guard case .reported(let grants?, _) = self else { return [] }
         return grants.filter { $0.resetsLeft > 0 && ($0.endsAt.map { $0 > now } ?? true) }
             .sorted { ($0.endsAt ?? .distantFuture) < ($1.endsAt ?? .distantFuture) }
     }
@@ -160,7 +163,9 @@ enum ClaudeDirectUsageParser {
         }
         let hasGrants = limits.keys.contains("cedar_ember"), hasSession = limits.keys.contains("juniper_tide")
         if hasGrants || hasSession {
-            let grants = ((limits["cedar_ember"] as? [String: Any])?["grants"] as? [[String: Any]] ?? [])
+            let ember = limits["cedar_ember"]
+            let sent = ember != nil && !(ember is NSNull)
+            let grants = !sent ? nil : ((ember as? [String: Any])?["grants"] as? [[String: Any]] ?? [])
                 .compactMap { raw -> ClaudeResetGrant? in
                     guard let left = integer(raw["resets_left"]) else { return nil }
                     return ClaudeResetGrant(label: (raw["label"] as? String).flatMap { $0.isEmpty ? nil : $0 },

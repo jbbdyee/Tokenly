@@ -352,6 +352,22 @@ final class TokenlyTests: XCTestCase {
         XCTAssertEqual(CodexRequestError.displayPath("/opt/homebrew/bin/codex", home: "/Users/a"), "/opt/homebrew/bin/codex")
     }
 
+    /// v0.6.1 cut the reason at 120 characters before `token_revoked`, and titled every failure "연결 오류".
+    func testExpiredCodexLoginIsFoundBeforeTheReasonIsCut() {
+        let long = "failed to fetch codex rate limits: unexpected status " + String(repeating: "x ", count: 50)
+            + " 401 Unauthorized: {\"error\":{\"code\":\"token_revoked\"}}"
+        var expired = CodexRequestError(code: -32603, reason: long)
+        XCTAssertFalse(expired.reason!.contains("token_revoked"))
+        XCTAssertTrue(expired.needsLogin)
+        expired.cliPath = "~/.local/bin/codex"
+        XCTAssertEqual(expired.userMessage, "Codex 로그인이 만료됐습니다 · 터미널에서 codex login\n사용한 codex: ~/.local/bin/codex")
+        XCTAssertTrue(CodexRequestError(reason: "Your access token could not be refreshed\nInvalidated OAuth token").needsLogin)
+        XCTAssertTrue(CodexRequestError(code: 401).needsLogin)
+        for other in ["rate limits require ChatGPT sign-in", "request id 14012 failed", "chatgpt login required"] {
+            XCTAssertFalse(CodexRequestError(code: -32000, reason: other).needsLogin, other)
+        }
+    }
+
     func testCodexReasonIsOneShortLineWithPrivateTextMasked() {
         let token = String(repeating: "a1B2", count: 10)
         let reason = CodexRequestError.sanitize("signed in as me@example.com   key \(token)\nsecond line")
@@ -959,6 +975,24 @@ final class TokenlyTests: XCTestCase {
         XCTAssertEqual(store.menuBarText, "이전 · 5h 29% · 7d 17%")
         XCTAssertEqual(store.snapshot?.fetchedAt, snapshot.fetchedAt)
         XCTAssertNotNil(store.errorMessage)
+    }
+
+    @MainActor
+    func testExpiredLoginTitlesCodexSectionUntilASuccess() async {
+        let snapshot = UsageSnapshot(providerName: "Codex", windows: [
+            UsageWindow(kind: .fiveHours, usedPercent: 10, resetsAt: nil)
+        ], fetchedAt: Date(timeIntervalSince1970: 1_700_000_000))
+        let expired = UsageProviderError.requestFailed(CodexRequestError(code: -32603, reason: "401 token_revoked"))
+        let provider = SequenceProvider(responses: [.failure(expired), .success(snapshot), .failure(expired),
+                                                    .failure(.connection), .success(snapshot)])
+        let store = UsageStore(provider: provider)
+        var titles: [String?] = []
+        for _ in 0..<5 {
+            if let task = store.refresh() { await task.value }
+            titles.append(store.statusText)
+        }
+        XCTAssertEqual(titles, ["로그인 필요", nil, "로그인 필요 · 이전 데이터", "조회 실패 · 이전 데이터", nil])
+        XCTAssertFalse(store.needsLogin)
     }
 
     @MainActor

@@ -8,12 +8,7 @@ extension UsageMenuView {
         return store.errorMessage == nil ? "데이터 없음" : "조회 실패"
     }
 
-    var codexStatus: String? {
-        if store.errorMessage != nil { return store.snapshot == nil ? "연결 오류" : "조회 실패 · 이전 데이터" }
-        if store.isRefreshing { return "갱신 중" }
-        if store.snapshot?.windows.contains(where: { $0.remainingPercent <= 0 }) == true { return "일부 한도 소진" }
-        return nil
-    }
+    var codexStatus: String? { store.statusText }
 
     var codexDetails: some View {
         VStack(alignment: .leading, spacing: 10) {

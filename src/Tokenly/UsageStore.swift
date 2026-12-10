@@ -7,6 +7,20 @@ final class UsageStore: ObservableObject {
     @Published private(set) var snapshot: UsageSnapshot?
     @Published private(set) var isRefreshing = false
     @Published private(set) var errorMessage: String?
+    /// The last failure was Codex saying its sign-in expired.
+    @Published private(set) var needsLogin = false
+
+    /// Title beside "Codex" in the popover; nil when there is nothing to flag.
+    var statusText: String? {
+        if errorMessage != nil {
+            let title = needsLogin ? "로그인 필요" : nil
+            guard snapshot != nil else { return title ?? "연결 오류" }
+            return "\(title ?? "조회 실패") · 이전 데이터"
+        }
+        if isRefreshing { return "갱신 중" }
+        if snapshot?.windows.contains(where: { $0.remainingPercent <= 0 }) == true { return "일부 한도 소진" }
+        return nil
+    }
 
     var menuBarText: String {
         guard let summary = snapshot?.menuBarSummary else {
@@ -81,7 +95,13 @@ final class UsageStore: ObservableObject {
             do {
                 snapshot = try await provider.fetch()
                 errorMessage = nil
+                needsLogin = false
             } catch {
+                if case .requestFailed(let failure)? = error as? UsageProviderError {
+                    needsLogin = failure.needsLogin
+                } else {
+                    needsLogin = false
+                }
                 errorMessage = (error as? UsageProviderError)?.userMessage
                     ?? "Codex 사용량을 조회하지 못했습니다. 다시 시도해 주세요."
             }
