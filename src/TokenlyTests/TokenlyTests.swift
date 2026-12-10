@@ -330,9 +330,60 @@ final class TokenlyTests: XCTestCase {
     }
 
     func testReadErrorIsNotDataAbsence() {
-        let data = Data(#"{"id":2,"error":{"code":-32000,"message":"private detail"}}"#.utf8)
+        let data = Data(#"{"id":2,"error":{"code":-32000,"message":"chatgpt login required"}}"#.utf8)
         XCTAssertThrowsError(try CodexRateLimitParser.parse(data)) {
-            XCTAssertEqual($0 as? UsageProviderError, .requestFailed)
+            XCTAssertEqual($0 as? UsageProviderError,
+                           .requestFailed(CodexRequestError(code: -32000, reason: "chatgpt login required")))
+        }
+    }
+
+    /// v0.6.0 threw Codex's reason away ("로그인 상태와 실행 환경을 확인해 주세요" only).
+    func testCodexRequestErrorShowsReasonOrUpdateHintAndPath() {
+        var rejected = CodexRequestError(code: -32000, reason: "rate limits require ChatGPT sign-in")
+        rejected.cliPath = "~/.npm-global/bin/codex"
+        XCTAssertEqual(UsageProviderError.requestFailed(rejected).userMessage,
+                       "Codex가 사용량 요청을 거절했습니다: rate limits require ChatGPT sign-in\n사용한 codex: ~/.npm-global/bin/codex")
+        XCTAssertEqual(CodexRequestError(code: -32601, reason: "Method not found").userMessage,
+                       "Codex CLI가 사용량 요청을 지원하지 않습니다. Codex CLI를 업데이트해 주세요.")
+        XCTAssertTrue(CodexRequestError(code: -32600, reason: "unknown variant `account/rateLimits/read`").isUnsupported)
+        XCTAssertEqual(CodexRequestError().userMessage,
+                       "Codex 사용량 요청에 실패했습니다. 로그인 상태와 실행 환경을 확인해 주세요.")
+        XCTAssertEqual(CodexRequestError.displayPath("/Users/a/.local/bin/codex", home: "/Users/a"), "~/.local/bin/codex")
+        XCTAssertEqual(CodexRequestError.displayPath("/opt/homebrew/bin/codex", home: "/Users/a"), "/opt/homebrew/bin/codex")
+    }
+
+    func testCodexReasonIsOneShortLineWithPrivateTextMasked() {
+        let token = String(repeating: "a1B2", count: 10)
+        let reason = CodexRequestError.sanitize("signed in as me@example.com   key \(token)\nsecond line")
+        XCTAssertEqual(reason, "signed in as (이메일) key (가림)")
+        let long = CodexRequestError.sanitize(String(repeating: "word ", count: 60))!
+        XCTAssertEqual(long.count, CodexRequestError.reasonLimit + 1)
+        XCTAssertTrue(long.hasSuffix("…"))
+        XCTAssertNil(CodexRequestError.sanitize("  \n "))
+    }
+
+    /// A stand-in `codex` that answers `initialize`, then rejects the rate-limit read.
+    func testRejectedReadReportsReasonAndTheCodexThatWasRun() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("tokenly-codex-reject-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let script = directory.appendingPathComponent("codex")
+        try #"""
+        #!/bin/sh
+        read line
+        echo '{"id":1,"result":{}}'
+        read line
+        read line
+        echo '{"id":2,"error":{"code":-32000,"message":"not signed in with ChatGPT"}}'
+        """#.write(to: script, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+        do {
+            _ = try await CodexUsageProvider(executableURL: script, timeout: 10).fetch()
+            XCTFail("expected a rejected request")
+        } catch let error as UsageProviderError {
+            XCTAssertEqual(error, .requestFailed(CodexRequestError(code: -32000, reason: "not signed in with ChatGPT",
+                                                                   cliPath: CodexRequestError.displayPath(script.path))))
         }
     }
 

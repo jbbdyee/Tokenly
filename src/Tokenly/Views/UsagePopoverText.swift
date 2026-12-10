@@ -230,21 +230,26 @@ enum ResetCreditText {
 enum ClaudeResetText {
     static let help = "Claude 앱 설정 → 사용량의 '제한 초기화'와 같은 정보입니다. Tokenly는 표시만 하며 초기화를 사용하지 않습니다."
 
+    /// The grant shape (`cedar_ember`) has never been seen with real grants, so an empty or unreadable list
+    /// is "unknown", not "none". "None" needs at least one grant read and found used up or expired.
+    static let unreadable = "Claude가 보낸 초기화 정보를 Tokenly가 읽지 못했습니다. Claude 앱 설정 → 사용량에서 확인하세요."
+
     static func countText(_ resets: ClaudeLimitResets, now: Date = Date()) -> String {
-        guard case .reported(_, let session) = resets else { return "정보 없음" }
+        guard case .reported(let grants, let session) = resets else { return "정보 없음" }
         let count = resets.usableCount(now: now)
         if count > 0 { return "\(count)회 사용 가능" }
         if session?.available == true { return "세션 초기화 가능" }
-        return "현재 초기화 없음"
+        return grants.isEmpty ? "확인 불가" : "현재 초기화 없음"
     }
 
     /// One line per usable grant, soonest deadline first, then the session-reset offer if any.
     static func detailLines(_ resets: ClaudeLimitResets, now: Date = Date(),
                             timeZone: TimeZone = .current) -> [String] {
-        guard case .reported(_, let session) = resets else {
+        guard case .reported(let grants, let session) = resets else {
             return ["Claude CLI가 제한 초기화 정보를 제공하지 않았습니다."]
         }
-        var lines = resets.usableGrants(now: now).enumerated().map { index, grant -> String in
+        var lines = grants.isEmpty ? [unreadable] : []
+        lines += resets.usableGrants(now: now).enumerated().map { index, grant -> String in
             var parts = ["\(grant.label ?? "\(index + 1)번째 초기화") \(grant.resetsLeft)회"]
             if let start = grant.startsAt, start > now {
                 parts.append("\(ResetCreditText.deadline(start, now: now, timeZone: timeZone))부터")
