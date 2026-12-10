@@ -8,7 +8,8 @@
 #   1. git diff --check (whitespace in the working tree), and nothing unexpected in the app and test folders
 #      (both are Xcode synchronized folders: every file in them is compiled into or copied into the build)
 #   2. Claude usage helper Node tests (src/ClaudeUsageHelper)
-#   3. XCTest (the flags in the Xcode project), counted from the result bundle (.xcresult), not the log
+#   3. XCTest (the flags in the Xcode project), counted from the result bundle (.xcresult), not the log, and no new
+#      Tokenly preference file in ~/Library/Preferences afterwards (tests must keep their settings in a temp folder)
 #   4. Release build
 #   5. Popover fixture build (TOKENLY_POPOVER_FIXTURE), compile only
 #
@@ -80,6 +81,10 @@ unexpected_files() {
         ! -path 'TokenlyTests/*.swift' | sort)
 }
 
+# Names only, never contents. A test that leaves a new preference file there fails the run (TODO 16: 8 per run had
+# piled up to 235). Writes to the installed app's own existing file are kept out by TokenlyMain's idle test host.
+pref_files() { (cd "$HOME/Library/Preferences" && ls -1 | grep -i 'tokenly' | sort) || true; }
+
 # Build folders are kept (not deleted automatically) and cleared with /private/tmp on restart.
 report_output() { echo "output: $OUT ($(du -sh "$OUT" | cut -f1)); delete it when no longer needed"; }
 
@@ -99,7 +104,14 @@ step "2/5 helper Node tests"
 grep -E '^ℹ (pass|fail) ' "$OUT/node.log" | tr '\n' ' '; echo
 
 step "3/5 XCTest"
+prefs_before="$(pref_files)"
 xctest product "$PRODUCT_FLAGS"
+new_prefs="$(comm -13 <(echo "$prefs_before") <(pref_files))"
+if [ -n "$new_prefs" ]; then
+    echo "$new_prefs" | sed 's/^/  ~\/Library\/Preferences\//' >&2
+    fail "XCTest left the preference files above; use TestDefaults.suite for test settings" "(list above)"
+fi
+echo "ok  no new preference files"
 
 if [ "$quick" -eq 1 ]; then
     printf '\n== 4-5/5 skipped (--quick)\n\nall checks passed (quick)\n'
