@@ -26,6 +26,7 @@
 | # | 완료되면 확인할 수 있는 것 | 상태 |
 |---|---|---|
 | 13 | Claude 조회 문지기에 시험에서만 쓰던 "N번만 조회·실패하면 멈춤" 실험 모드가 없다(동작 그대로) | 완료 (2026-12-10. 앱은 이 모드를 켠 적 없음(`ClaudeProductConfiguration`). 옵션 3개(`maxAttempts`·`stopOnFailure`·`reservationDirectory`)·거절 사유 `limitedTrial`·갈림길 삭제, 문지기 58줄 줄어듦. 제한 모드 전용 시험 8개 삭제 → XCTest 503 → 495. 내부 정리라 출시 안 함) |
+| 14 | `Doc/BRANCHING.md`의 출시 순서가 실제와 같다(정식 Release로 낸다) | 완료 (2026-12-10. "서명·공증 전에는 Pre-release" → "정식 Release, 알림이 정식 최신만 보므로"로 고침. GitHub 기록: Pre-release는 v0.1.0·v0.2.0뿐, v0.3.0~v0.6.0은 정식) |
 
 ## 아직 확인하지 않은 것 (요청할 때만)
 - Developer ID 서명·공증·Gatekeeper, 다른 Mac(M1·Intel·새 계정)에서 설치·팝오버 전환·RAM 값 확인

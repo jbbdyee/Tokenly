@@ -34,7 +34,7 @@ feature/<주제>  ──(검증)──▶  test  ──(최종 확인)──▶ 
 ## 릴리즈 태그
 
 - 태그는 `main`의 커밋에만, `vX.Y.Z` 형식의 주석 태그(`git tag -a`)로 만듭니다.
-- 순서: `Info.plist` 버전·빌드 번호와 `CHANGELOG.md` 갱신 → `main`에 반영 → 깨끗한 복제본에서 `scripts/release.sh --final X.Y.Z` → 산출물 검증 → 태그 생성·태그만 Push → GitHub Release(서명·공증 전에는 Pre-release, 먼저 초안으로 확인 후 게시).
+- 순서: `Info.plist` 버전·빌드 번호와 `CHANGELOG.md` 갱신 → `main`에 반영 → 깨끗한 복제본에서 `scripts/release.sh --final X.Y.Z` → 산출물 검증 → 태그 생성·태그만 Push → GitHub Release(정식 Release로 낸다. 앱의 새 버전 알림은 정식 최신 Release만 보므로 Pre-release로 내면 알림이 가지 않는다. 서명·공증을 받지 않았다는 안내는 Release 설명에 적고, 먼저 초안으로 확인 후 게시).
 - 발행한 태그는 옮기거나 지우지 않습니다. 발행 후 문서 수정은 새 커밋으로 하고, 다음 버전에 포함합니다.
 
 ## 긴급 수정
