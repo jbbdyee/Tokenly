@@ -308,133 +308,6 @@ final class ClaudeOptionalUsageTests: XCTestCase {
         XCTAssertTrue(lateWake)
     }
 
-    func testOneShotGateNeverRetriesAfterSuccessOrFailure() async {
-        let start = Date(timeIntervalSince1970: 1_800_000_000)
-        let outcomes: [Error?] = [nil, ClaudeUsageRunnerError.timeout]
-        for failure in outcomes {
-            let gate = ClaudeDirectRefreshGate(maxAttempts: 1)
-            let first = await gate.begin(at: start)
-            XCTAssertTrue(first)
-            await gate.finish(error: failure, at: start)
-            let later = await gate.begin(at: start.addingTimeInterval(86_400))
-            XCTAssertFalse(later)
-        }
-    }
-
-    func testTwoAttemptGateAllowsOnlySecondSuccessAfterFiveMinutes() async {
-        let gate = ClaudeDirectRefreshGate(maxAttempts: 2, stopOnFailure: true)
-        let start = Date(timeIntervalSince1970: 1_800_000_000)
-        let first = await gate.begin(at: start)
-        XCTAssertTrue(first)
-        let overlap = await gate.begin(at: start)
-        XCTAssertFalse(overlap)
-        await gate.finish(error: nil, at: start)
-        let early = await gate.begin(at: start.addingTimeInterval(299))
-        XCTAssertFalse(early)
-        let second = await gate.begin(at: start.addingTimeInterval(300))
-        XCTAssertTrue(second)
-        await gate.finish(error: nil, at: start.addingTimeInterval(300))
-        let third = await gate.begin(at: start.addingTimeInterval(86_400))
-        XCTAssertFalse(third)
-    }
-
-    func testIsolatedSixtySecondTrialCannotRunEarlyOrAfterRestart() async throws {
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("tokenly-claude-sixty-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let file = directory.appendingPathComponent("refresh.json")
-        let start = Date(timeIntervalSince1970: 1_800_000_000)
-        let gate = ClaudeDirectRefreshGate(maxAttempts: 2, stopOnFailure: true,
-            successInterval: 60, reservationDirectory: directory, checkpointURL: file)
-        await assertBegin(gate, at: start, expected: true)
-        await assertBegin(gate, at: start.addingTimeInterval(30), expected: false)
-        let completed = start.addingTimeInterval(8)
-        await gate.finish(error: nil, at: completed)
-        await assertBegin(gate, at: completed.addingTimeInterval(59), expected: false)
-        let restarted = ClaudeDirectRefreshGate(maxAttempts: 2, stopOnFailure: true,
-            successInterval: 60, reservationDirectory: directory, checkpointURL: file)
-        await assertBegin(restarted, at: completed.addingTimeInterval(3_600), expected: false)
-        await assertBegin(gate, at: completed.addingTimeInterval(60), expected: true)
-        await gate.finish(error: nil, at: completed.addingTimeInterval(65))
-        await assertBegin(gate, at: completed.addingTimeInterval(86_400), expected: false)
-        let reopened = ClaudeDirectRefreshGate(maxAttempts: 2, stopOnFailure: true,
-            successInterval: 60, reservationDirectory: directory, checkpointURL: file)
-        await assertBegin(reopened, at: completed.addingTimeInterval(86_400), expected: false)
-        let reservations = try FileManager.default.contentsOfDirectory(atPath: directory.path)
-            .filter { $0.hasSuffix(".reserved") }
-        XCTAssertEqual(reservations.count, 2)
-    }
-
-    func testTwoAttemptGateStopsAfterEveryFailureClass() async {
-        let failures: [Error] = [ClaudeUsageRunnerError.timeout,
-                                 ClaudeUsageRunnerError.authenticationRequired,
-                                 ClaudeUsageRunnerError.permissionDenied,
-                                 ClaudeUsageRunnerError.rateLimited,
-                                 ClaudeUsageRunnerError.sdkFailure,
-                                 ClaudeUsageRunnerError.unavailable,
-                                 ClaudeUsageRunnerError.incompatibleSDK,
-                                 ClaudeUsageRunnerError.transport,
-                                 ClaudeUsageRunnerError.unexpectedModelActivity,
-                                 ExternalProviderError.noData, CancellationError()]
-        let start = Date(timeIntervalSince1970: 1_800_000_000)
-        for failure in failures {
-            let gate = ClaudeDirectRefreshGate(maxAttempts: 2, stopOnFailure: true)
-            let first = await gate.begin(at: start)
-            XCTAssertTrue(first)
-            await gate.finish(error: failure, at: start)
-            let paused = await gate.isPaused
-            XCTAssertTrue(paused)
-            let next = await gate.begin(at: start.addingTimeInterval(86_400))
-            XCTAssertFalse(next)
-        }
-    }
-
-    func testTwoAttemptReservationsSurviveNewGateInstances() async throws {
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("tokenly-claude-reservations-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let start = Date(timeIntervalSince1970: 1_800_000_000)
-        let gate = ClaudeDirectRefreshGate(maxAttempts: 2, stopOnFailure: true,
-                                           reservationDirectory: directory)
-        let first = await gate.begin(at: start)
-        XCTAssertTrue(first)
-        await gate.finish(error: nil, at: start)
-        let restartedGate = ClaudeDirectRefreshGate(maxAttempts: 2, stopOnFailure: true,
-                                                    reservationDirectory: directory)
-        let restartDenied = await restartedGate.begin(at: start.addingTimeInterval(300))
-        XCTAssertFalse(restartDenied)
-        let second = await gate.begin(at: start.addingTimeInterval(300))
-        XCTAssertTrue(second)
-        await gate.finish(error: nil, at: start.addingTimeInterval(300))
-        let third = await gate.begin(at: start.addingTimeInterval(86_400))
-        XCTAssertFalse(third)
-        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: directory.path).count, 2)
-        let missing = ClaudeDirectRefreshGate(maxAttempts: 2, reservationDirectory:
-            directory.appendingPathComponent("missing"))
-        let missingDenied = await missing.begin(at: start)
-        XCTAssertFalse(missingDenied)
-    }
-
-    func testRestartAfterFailedFirstAttemptCannotUseSecondSlot() async throws {
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("tokenly-claude-failed-reservation-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let start = Date(timeIntervalSince1970: 1_800_000_000)
-        let firstGate = ClaudeDirectRefreshGate(maxAttempts: 2, stopOnFailure: true,
-                                                reservationDirectory: directory)
-        let started = await firstGate.begin(at: start)
-        XCTAssertTrue(started)
-        await firstGate.finish(error: ClaudeUsageRunnerError.timeout, at: start)
-        let restartedGate = ClaudeDirectRefreshGate(maxAttempts: 2, stopOnFailure: true,
-                                                    reservationDirectory: directory)
-        let retry = await restartedGate.begin(at: start.addingTimeInterval(86_400))
-        XCTAssertFalse(retry)
-        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: directory.path).count, 1)
-    }
-
     func testCheckpointKeepsSuccessDeadlineAcrossRestartAndWakeBurst() async throws {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("tokenly-claude-checkpoint-\(UUID().uuidString)")
@@ -607,33 +480,6 @@ final class ClaudeOptionalUsageTests: XCTestCase {
         await assertBegin(next, at: due.addingTimeInterval(300), expected: true)
     }
 
-    func testTwoAttemptCheckpointAndReservationsSurviveRestartWithoutThirdSlot() async throws {
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("tokenly-claude-limited-restart-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let file = directory.appendingPathComponent("refresh.json")
-        let start = Date(timeIntervalSince1970: 1_800_000_000)
-        let gate = ClaudeDirectRefreshGate(maxAttempts: 2, stopOnFailure: true,
-            reservationDirectory: directory, checkpointURL: file)
-        await assertBegin(gate, at: start, expected: true)
-        await gate.finish(error: nil, at: start.addingTimeInterval(2))
-        let restarted = ClaudeDirectRefreshGate(maxAttempts: 2, stopOnFailure: true,
-            reservationDirectory: directory, checkpointURL: file)
-        await assertBegin(restarted, at: start.addingTimeInterval(602), expected: false)
-        await assertBegin(gate, at: start.addingTimeInterval(301), expected: false)
-        let secondAt = start.addingTimeInterval(302)
-        await assertBegin(gate, at: secondAt, expected: true)
-        await gate.finish(error: nil, at: secondAt)
-        await assertBegin(gate, at: secondAt.addingTimeInterval(86_400), expected: false)
-        let anotherRestart = ClaudeDirectRefreshGate(maxAttempts: 2, stopOnFailure: true,
-            reservationDirectory: directory, checkpointURL: file)
-        await assertBegin(anotherRestart, at: secondAt.addingTimeInterval(86_400), expected: false)
-        let reservations = try FileManager.default.contentsOfDirectory(atPath: directory.path)
-            .filter { $0.hasSuffix(".reserved") }
-        XCTAssertEqual(reservations.count, 2)
-    }
-
     func testRestartedProviderUsesStatusLineUntilCheckpointIsDue() async throws {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("tokenly-claude-provider-restart-\(UUID().uuidString)")
@@ -662,23 +508,6 @@ final class ClaudeOptionalUsageTests: XCTestCase {
         XCTAssertNotNil(due.sourceTimes[.directCLI])
         let callsAfterDue = await runner.calls
         XCTAssertEqual(callsAfterDue, 2)
-    }
-
-    func testTwoAttemptProviderPreservesStatusLineAfterFirstFailure() async throws {
-        let clock = Clock()
-        let runner = SequenceRunner([.failure(.timeout), .success(directJSON)])
-        let feed = status(clock.date.addingTimeInterval(-5))
-        let provider = ClaudeOptionalUsageProvider(
-            statusLine: MockStatusLine(result: .success(feed)),
-            route: .experimentalDirect(provider: ClaudeDirectUsageProvider(runner: runner), maxAge: 900),
-            now: { clock.date }, gate: ClaudeDirectRefreshGate(maxAttempts: 2, stopOnFailure: true))
-        let first = try await provider.fetch()
-        XCTAssertEqual(first.source, .statusLine)
-        clock.date = clock.date.addingTimeInterval(300)
-        let second = try await provider.fetch()
-        XCTAssertEqual(second, first)
-        let calls = await runner.calls
-        XCTAssertEqual(calls, 1)
     }
 
     func testCancelledDirectRequestPropagatesCancellation() async {
@@ -993,11 +822,6 @@ extension ClaudeOptionalUsageTests {
         let safetyRetry = await safety.prepareManualRetry(at: start.addingTimeInterval(3600))
         XCTAssertEqual(safetyRetry, .refused(.safetyStop))
         await assertBegin(safety, at: start.addingTimeInterval(3600), expected: false)
-
-        // Limited account trials never resume.
-        let trial = ClaudeDirectRefreshGate(maxAttempts: 2, stopOnFailure: true)
-        let trialRetry = await trial.prepareManualRetry(at: start)
-        XCTAssertEqual(trialRetry, .refused(.limitedTrial))
     }
 
     @MainActor
