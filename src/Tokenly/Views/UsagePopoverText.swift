@@ -62,7 +62,7 @@ enum UsagePopoverCopy {
             switch refusal {
             case .inFlight: lines.append("이미 조회 중입니다.")
             case .tooSoon(let until): lines.append("다시 시도는 \(CompactDateTime.string(for: until)) 이후에 가능합니다.")
-            case .rateLimited, .safetyStop, .limitedTrial, .checkpointUnavailable: break
+            case .rateLimited, .safetyStop, .checkpointUnavailable: break
             }
         }
         guard !lines.isEmpty else { return nil }

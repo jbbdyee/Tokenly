@@ -65,7 +65,7 @@ struct ClaudeDirectRefreshStatus: Equatable {
 
 enum ClaudeManualRetryDecision: Equatable {
     enum Refusal: Equatable {
-        case inFlight, tooSoon(until: Date), rateLimited(until: Date), safetyStop, limitedTrial
+        case inFlight, tooSoon(until: Date), rateLimited(until: Date), safetyStop
         case checkpointUnavailable
     }
     /// The next fetch may start an SDK request now.
@@ -78,7 +78,7 @@ enum ClaudeManualRetryDecision: Equatable {
 /// The interval is supplied by the route; neither 60 nor 300 seconds is an Anthropic published minimum.
 /// A non-sensitive checkpoint preserves eligibility and failure state across launches.
 ///
-/// Recovery policy (unlimited routes only; limited account trials keep their stop-on-failure budget):
+/// Recovery policy:
 /// transient failures back off 5 then 10 minutes; the third in a row starts a 30-minute cooldown, and the
 /// third cooldown pauses until a manual retry. Rate limits wait for Retry-After (60 s–6 h) or 30 minutes
 /// doubling to 6 hours, and resume automatically. Authentication, permission and SDK-shape failures pause
@@ -95,11 +95,8 @@ actor ClaudeDirectRefreshGate {
     static let staleInFlight: TimeInterval = 10 * 60
     static let manualRetrySpacing: TimeInterval = 60
 
-    private let maxAttempts: Int?
-    private let stopOnFailure: Bool
     private let pauseOnUnknownError: Bool
     private let successInterval: TimeInterval
-    private let reservationDirectory: URL?
     private let checkpointURL: URL?
     private var state = ClaudeRefreshCheckpoint()
 
@@ -110,32 +107,18 @@ actor ClaudeDirectRefreshGate {
     var isPaused: Bool { state.isPaused }
     var isInFlight: Bool { state.isInFlight }
 
-    init(maxAttempts: Int? = nil, stopOnFailure: Bool = false, pauseOnUnknownError: Bool = false,
-         successInterval: TimeInterval = 300,
-         reservationDirectory: URL? = nil, checkpointURL: URL? = nil) {
-        self.maxAttempts = maxAttempts
-        self.stopOnFailure = stopOnFailure
+    init(pauseOnUnknownError: Bool = false, successInterval: TimeInterval = 300, checkpointURL: URL? = nil) {
         self.pauseOnUnknownError = pauseOnUnknownError
         self.successInterval = max(60, successInterval)
-        self.reservationDirectory = reservationDirectory
         self.checkpointURL = checkpointURL
     }
-
-    /// Limited account trials never resume automatically or manually.
-    private var isLimitedTrial: Bool { maxAttempts != nil || stopOnFailure || reservationDirectory != nil }
 
     func begin(at now: Date) -> Bool {
         if let checkpointURL {
             do {
                 let (updated, accepted) = try ClaudeRefreshCheckpointFile.transact(at: checkpointURL) { stored in
-                    // Limited account trials must not resume a partly consumed budget in a new app process.
-                    if reservationDirectory != nil && state.attempts == 0 && stored.attempts > 0 {
-                        return false
-                    }
                     recover(&stored, at: now)
-                    guard eligible(stored, at: now), reserveAttempt(number: stored.attempts + 1) else {
-                        return false
-                    }
+                    guard eligible(stored, at: now) else { return false }
                     stored.attempts += 1
                     stored.lastAttemptAt = now
                     stored.isInFlight = true
@@ -150,7 +133,7 @@ actor ClaudeDirectRefreshGate {
             }
         }
         recover(&state, at: now)
-        guard eligible(state, at: now), reserveAttempt(number: state.attempts + 1) else { return false }
+        guard eligible(state, at: now) else { return false }
         state.attempts += 1
         state.lastAttemptAt = now
         state.isInFlight = true
@@ -178,7 +161,6 @@ actor ClaudeDirectRefreshGate {
     /// repeated failures) so the next fetch may run. Safety stops, active rate limits, a request in
     /// flight and retries within a minute of the last attempt are refused.
     func prepareManualRetry(at now: Date) -> ClaudeManualRetryDecision {
-        guard !isLimitedTrial else { return .refused(.limitedTrial) }
         if let checkpointURL {
             var decision = ClaudeManualRetryDecision.refused(.checkpointUnavailable)
             guard let result = try? ClaudeRefreshCheckpointFile.transact(at: checkpointURL, { stored in
@@ -219,14 +201,12 @@ actor ClaudeDirectRefreshGate {
 
     private func eligible(_ value: ClaudeRefreshCheckpoint, at now: Date) -> Bool {
         !value.isPaused && !value.isInFlight &&
-            (maxAttempts.map { value.attempts < $0 } ?? true) &&
             (value.lastAttemptAt.map { now >= $0 } ?? true) &&
             (value.nextEligibleAt.map { now >= $0 } ?? true)
     }
 
-    /// Repairs states that v0.4.0 could never leave. Limited trials keep their fail-closed behavior.
+    /// Repairs states that v0.4.0 could never leave.
     private func recover(_ value: inout ClaudeRefreshCheckpoint, at now: Date) {
-        guard !isLimitedTrial else { return }
         if value.isPaused && value.pause == nil {
             // A v0.4.0 pause has no recorded cause. Allow one automatic attempt after a cooldown; another
             // transient failure pauses again with a recorded reason, and a safety failure stops for good.
@@ -241,17 +221,6 @@ actor ClaudeDirectRefreshGate {
             value.isInFlight = false
             advance(&value, kind: .interrupted, error: nil, at: now)
         }
-    }
-
-    /// A reserved slot counts even if the checkpoint write or process spawn later fails.
-    private func reserveAttempt(number: Int) -> Bool {
-        guard let reservationDirectory else { return true }
-        guard let maxAttempts, number <= maxAttempts else { return false }
-        let path = reservationDirectory.appendingPathComponent("attempt-\(number).reserved").path
-        let descriptor = open(path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW, 0o600)
-        guard descriptor >= 0 else { return false }
-        close(descriptor)
-        return true
     }
 
     func finish(error: Error?, at now: Date) {
@@ -299,20 +268,7 @@ actor ClaudeDirectRefreshGate {
         value.errorKind = kind
         value.lastErrorAt = now
         if kind == .cancelled {
-            if stopOnFailure { value.pause(nil); return }
             value.nextEligibleAt = now.addingTimeInterval(300)
-            return
-        }
-        if stopOnFailure { value.pause(nil); return }
-        if isLimitedTrial {
-            // Limited trials keep the v0.4.0 conservative policy: pause on any classified failure.
-            if [.network, .timeout, .transport, .inProgress, .unsafeOutput].contains(kind) {
-                value.transientFailures += 1
-                guard value.transientFailures < Self.maximumTransientFailures else { value.pause(nil); return }
-                value.nextEligibleAt = now.addingTimeInterval(Self.transientBackoff[value.transientFailures - 1])
-            } else {
-                value.pause(nil)
-            }
             return
         }
         switch kind {
@@ -395,7 +351,7 @@ private struct ClaudeRefreshCheckpoint: Codable, Equatable {
         get { pauseReason.flatMap(ClaudeRefreshPauseReason.init(rawValue:)) }
         set { pauseReason = newValue?.rawValue }
     }
-    /// `nil` keeps the v0.4.0 meaning (limited trials): stopped without a resumable reason.
+    /// `nil` is a v0.4.0 pause without a recorded cause; `recover` repairs it.
     mutating func pause(_ reason: ClaudeRefreshPauseReason?) {
         isPaused = true
         pause = reason
