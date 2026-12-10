@@ -78,9 +78,9 @@ final class ClaudeOptionalUsageTests: XCTestCase {
             statusLine: MockStatusLine(result: .failure(.setupRequired)),
             route: .experimentalDirect(provider: ClaudeDirectUsageProvider(runner: runner,
                 now: { clock.date }), maxAge: 900), now: { clock.date })
-        let name = "tokenly.claude.receipt.\(UUID().uuidString)"
+        let name = TestDefaults.suite("Claude-receipt")
         let defaults = UserDefaults(suiteName: name)!
-        defer { defaults.removePersistentDomain(forName: name) }
+        defer { TestDefaults.discard(defaults, suite: name) }
         let store = ExternalProviderStore(displaySettings: ProviderDisplaySettings(defaults: defaults),
                                           now: { clock.date }, providers: [.claude: provider])
         let firstTask = try XCTUnwrap(store.refresh(.claude))
@@ -528,9 +528,9 @@ final class ClaudeOptionalUsageTests: XCTestCase {
             route: .experimentalDirect(provider: ClaudeDirectUsageProvider(runner: runner,
                                                                            now: { clock.date }),
                                        maxAge: 900), now: { clock.date })
-        let name = "tokenly.claude.integration.\(UUID().uuidString)"
+        let name = TestDefaults.suite("Claude-integration")
         let defaults = UserDefaults(suiteName: name)!
-        defer { defaults.removePersistentDomain(forName: name) }
+        defer { TestDefaults.discard(defaults, suite: name) }
         let settings = ProviderDisplaySettings(defaults: defaults)
         let store = ExternalProviderStore(displaySettings: settings, now: { clock.date },
                                           providers: [.claude: provider])
@@ -833,9 +833,9 @@ extension ClaudeOptionalUsageTests {
             route: .experimentalDirect(provider: ClaudeDirectUsageProvider(runner: runner, now: { clock.date }),
                                        maxAge: 900),
             now: { clock.date }, gate: ClaudeDirectRefreshGate(successInterval: 60))
-        let name = "tokenly.claude.wake.\(UUID().uuidString)"
+        let name = TestDefaults.suite("Claude-wake")
         let defaults = UserDefaults(suiteName: name)!
-        defer { defaults.removePersistentDomain(forName: name) }
+        defer { TestDefaults.discard(defaults, suite: name) }
         let settings = ProviderDisplaySettings(defaults: defaults)
         settings.showsClaude = true
         let store = ExternalProviderStore(displaySettings: settings, now: { clock.date },
@@ -866,9 +866,9 @@ extension ClaudeOptionalUsageTests {
             route: .experimentalDirect(provider: ClaudeDirectUsageProvider(runner: runner, now: { clock.date }),
                                        maxAge: 900),
             now: { clock.date }, gate: ClaudeDirectRefreshGate(successInterval: 60))
-        let name = "tokenly.claude.pause.\(UUID().uuidString)"
+        let name = TestDefaults.suite("Claude-pause")
         let defaults = UserDefaults(suiteName: name)!
-        addTeardownBlock { defaults.removePersistentDomain(forName: name) }
+        addTeardownBlock { TestDefaults.discard(defaults, suite: name) }
         let settings = ProviderDisplaySettings(defaults: defaults)
         settings.showsClaude = true
         return ExternalProviderStore(displaySettings: settings, now: { clock.date },
@@ -978,9 +978,9 @@ extension ClaudeOptionalUsageTests {
             route: .experimentalDirect(provider: ClaudeDirectUsageProvider(runner: runner, now: { clock.date }),
                                        maxAge: 900),
             now: { clock.date }, gate: ClaudeDirectRefreshGate(successInterval: 60))
-        let name = "tokenly.claude.manual.\(UUID().uuidString)"
+        let name = TestDefaults.suite("Claude-manual")
         let defaults = UserDefaults(suiteName: name)!
-        defer { defaults.removePersistentDomain(forName: name) }
+        defer { TestDefaults.discard(defaults, suite: name) }
         let settings = ProviderDisplaySettings(defaults: defaults)
         settings.showsClaude = true
         let store = ExternalProviderStore(displaySettings: settings, now: { clock.date },
@@ -1013,9 +1013,9 @@ extension ClaudeOptionalUsageTests {
             route: .experimentalDirect(provider: ClaudeDirectUsageProvider(runner: runner, now: { clock.date }),
                                        maxAge: 900),
             now: { clock.date }, gate: ClaudeDirectRefreshGate(successInterval: 60))
-        let name = "tokenly.claude.manualfail.\(UUID().uuidString)"
+        let name = TestDefaults.suite("Claude-manualfail")
         let defaults = UserDefaults(suiteName: name)!
-        defer { defaults.removePersistentDomain(forName: name) }
+        defer { TestDefaults.discard(defaults, suite: name) }
         let settings = ProviderDisplaySettings(defaults: defaults)
         settings.showsClaude = true
         let store = ExternalProviderStore(displaySettings: settings, now: { clock.date },
