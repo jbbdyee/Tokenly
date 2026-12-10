@@ -2,27 +2,27 @@
 
 macOS 메뉴 막대에서 **Codex · Claude Code · Google Antigravity(AGY)** 의 남은 사용 한도를 한눈에 확인하는 SwiftUI 앱입니다. v0.2.0부터 **CPU·RAM·GPU·Disk·배터리** 상태도 메뉴 막대 위젯과 상세 팝오버로 보여 줍니다.
 
-**현재 정식 버전: v0.6.0 (빌드 10)** · 2026-12-09 · [Release](https://github.com/jbbdyee/Tokenly/releases/tag/v0.6.0) · [변경 기록](CHANGELOG.md)
+**현재 정식 버전: v0.6.1 (빌드 11)** · 2026-12-10 · [Release](https://github.com/jbbdyee/Tokenly/releases/tag/v0.6.1) · [변경 기록](CHANGELOG.md)
 
 ## 다운로드
 
-**[Tokenly v0.6.0 내려받기](https://github.com/jbbdyee/Tokenly/releases/tag/v0.6.0)** (최신 정식 Release)
+**[Tokenly v0.6.1 내려받기](https://github.com/jbbdyee/Tokenly/releases/tag/v0.6.1)** (최신 정식 Release)
 
 - macOS 14 Sonoma 이상, **Apple silicon·Intel Mac 공용(universal)** 앱입니다.
-- Release 페이지의 **Assets**에서 `Tokenly-0.6.0-macOS-universal.zip`(과 무결성 확인용 `.sha256`)을 받습니다. 자동으로 붙는 **Source code (zip / tar.gz)** 는 실행할 수 있는 앱이 아닙니다.
+- Release 페이지의 **Assets**에서 `Tokenly-0.6.1-macOS-universal.zip`(과 무결성 확인용 `.sha256`)을 받습니다. 자동으로 붙는 **Source code (zip / tar.gz)** 는 실행할 수 있는 앱이 아닙니다.
 - ZIP을 풀어 나온 `Tokenly.app`을 `/Applications`로 옮긴 뒤 실행합니다. 자세한 절차는 아래 [설치](#설치)에 있습니다.
 - Apple Developer ID 서명과 공증(notarization)을 받지 않은 **ad-hoc 서명** 앱이라, 첫 실행 때 macOS 보안 경고가 나타나고 실행이 막힐 수 있습니다. 시스템 설정에서 이 앱만 허용하면 됩니다.
 - Claude 자동 조회에는 공식 **Claude CLI 설치와 로그인**이 필요합니다([사전 준비](#사전-준비)).
 - 앱이 하루 한 번 GitHub에서 새 버전을 확인해 팝오버 맨 아래에 알려 줍니다(v0.6.0부터, 설정 → 일반에서 끔).
-- 이전 버전: [v0.5.1](https://github.com/jbbdyee/Tokenly/releases/tag/v0.5.1), [v0.5.0](https://github.com/jbbdyee/Tokenly/releases/tag/v0.5.0), [v0.4.1](https://github.com/jbbdyee/Tokenly/releases/tag/v0.4.1), [v0.4.0](https://github.com/jbbdyee/Tokenly/releases/tag/v0.4.0), [v0.3.0](https://github.com/jbbdyee/Tokenly/releases/tag/v0.3.0), [v0.2.0 — System Monitor](https://github.com/jbbdyee/Tokenly/releases/tag/v0.2.0), [v0.1.0 — Developer Preview](https://github.com/jbbdyee/Tokenly/releases/tag/v0.1.0).
+- 이전 버전: [v0.6.0](https://github.com/jbbdyee/Tokenly/releases/tag/v0.6.0), [v0.5.1](https://github.com/jbbdyee/Tokenly/releases/tag/v0.5.1), [v0.5.0](https://github.com/jbbdyee/Tokenly/releases/tag/v0.5.0), [v0.4.1](https://github.com/jbbdyee/Tokenly/releases/tag/v0.4.1), [v0.4.0](https://github.com/jbbdyee/Tokenly/releases/tag/v0.4.0), [v0.3.0](https://github.com/jbbdyee/Tokenly/releases/tag/v0.3.0), [v0.2.0 — System Monitor](https://github.com/jbbdyee/Tokenly/releases/tag/v0.2.0), [v0.1.0 — Developer Preview](https://github.com/jbbdyee/Tokenly/releases/tag/v0.1.0).
 
-## v0.6.0 상태
+## v0.6.0 상태 (v0.6.1 포함)
 
 | 구분 | 내용 |
 |---|---|
-| **구현** | 화면 잠김·모니터 꺼짐 동안 Claude 조회 쉼(풀리면 바로 조회). 새 버전 알림(하루 1회 GitHub 최신 정식 Release 확인, 팝오버 맨 아래 표시, 설정에서 끔). 내부 정리(개발 모드·빌드 플래그 제거, 팝오버 코드 분리)는 화면 변화 없음 |
-| **검증됨** | 자동 테스트(XCTest 503개, helper Node 22개). 임시 번들 앱으로 8분 잠금 동안 조회 0회·풀린 즉시 조회, 실제 GitHub에서 새 버전 알림 표시 확인 |
-| **미검증** | 앱이 잠긴 상태로 시작될 때, 화면 보호기만 켠 경우, 사용자 전환. 아래 v0.5.0의 미검증 항목은 그대로 |
+| **구현** | v0.6.1: Claude 「제한 초기화」를 하나도 읽지 못하면 「확인 불가」로 표시, Codex 조회 실패 때 Codex가 보낸 이유와 실행한 codex 위치 표시. v0.6.0: 화면 잠김·모니터 꺼짐 동안 Claude 조회 쉼(풀리면 바로 조회). 새 버전 알림(하루 1회 GitHub 최신 정식 Release 확인, 팝오버 맨 아래 표시, 설정에서 끔). 내부 정리(개발 모드·빌드 플래그 제거, 팝오버 코드 분리)는 화면 변화 없음 |
+| **검증됨** | 자동 테스트(v0.6.1 XCTest 499개, helper Node 22개). v0.6.1 새 문구는 가짜 값 팝오버 그림으로 확인. 임시 번들 앱으로 8분 잠금 동안 조회 0회·풀린 즉시 조회, 실제 GitHub에서 새 버전 알림 표시 확인 |
+| **미검증** | v0.6.1: 신고한 사용자 계정의 실제 Claude 초기화 응답 모양과 Codex 실패 원인. v0.6.0: 앱이 잠긴 상태로 시작될 때, 화면 보호기만 켠 경우, 사용자 전환. 아래 v0.5.0의 미검증 항목은 그대로 |
 
 ### v0.5.0 상태 (v0.5.1 포함)
 
@@ -42,10 +42,10 @@ Claude 직접 조회는 Anthropic SDK의 **실험적 usage API**를 사용합니
 
 ## 설치
 
-[v0.6.0 Release](https://github.com/jbbdyee/Tokenly/releases/tag/v0.6.0)의 ZIP 기준입니다. 소스에서 직접 만들려면 [빌드와 테스트](#빌드와-테스트)를 참고하세요.
+[v0.6.1 Release](https://github.com/jbbdyee/Tokenly/releases/tag/v0.6.1)의 ZIP 기준입니다. 소스에서 직접 만들려면 [빌드와 테스트](#빌드와-테스트)를 참고하세요.
 
-1. [v0.6.0 Release 페이지](https://github.com/jbbdyee/Tokenly/releases/tag/v0.6.0)의 **Assets**에서 `Tokenly-0.6.0-macOS-universal.zip`과 `Tokenly-0.6.0-macOS-universal.zip.sha256`을 받습니다.
-2. (권장) 무결성 확인: 두 파일이 있는 폴더에서 `shasum -a 256 -c Tokenly-0.6.0-macOS-universal.zip.sha256` → `OK`가 나와야 합니다.
+1. [v0.6.1 Release 페이지](https://github.com/jbbdyee/Tokenly/releases/tag/v0.6.1)의 **Assets**에서 `Tokenly-0.6.1-macOS-universal.zip`과 `Tokenly-0.6.1-macOS-universal.zip.sha256`을 받습니다.
+2. (권장) 무결성 확인: 두 파일이 있는 폴더에서 `shasum -a 256 -c Tokenly-0.6.1-macOS-universal.zip.sha256` → `OK`가 나와야 합니다.
 3. ZIP을 열어 나온 `Tokenly.app`을 **응용 프로그램(`/Applications`) 폴더로 옮깁니다.** 다운로드 폴더에서 바로 실행하면 macOS가 임시 위치에서 실행해 자동 실행·CLI 연결이 동작하지 않습니다.
 4. `Tokenly.app`을 엽니다. 처음에는 "확인되지 않은 개발자" 또는 "Apple이 악성 소프트웨어가 없음을 확인할 수 없음" 경고가 나오고 열리지 않습니다. **완료**(또는 취소)를 누릅니다.
 5. **시스템 설정 → 개인정보 보호 및 보안**의 아래쪽 **보안** 항목에 Tokenly가 차단되었다는 안내와 함께 나타나는 **그래도 열기**를 누르고, 암호(또는 Touch ID)로 확인한 뒤 한 번 더 **열기**를 누릅니다. macOS 14에서는 Finder에서 앱을 Control-클릭 → **열기**로도 허용할 수 있습니다.
@@ -172,14 +172,14 @@ v0.3.0부터 Codex의 `마지막 갱신 시간`은 **Tokenly의 마지막 성공
 
 ## 주요 기능
 
-v0.6.0 정식 버전 기준입니다.
+v0.6.1 정식 버전 기준입니다.
 
 | 기능 | 동작 | 상태 |
 |---|---|---|
-| Codex 사용량 | 공식 `codex app-server`로 5시간·7일 한도와 재설정 권한 조회, 1분 조건 검사(실패 뒤 5분) | v0.3.0부터, 실사용 확인 |
+| Codex 사용량 | 공식 `codex app-server`로 5시간·7일 한도와 재설정 권한 조회, 1분 조건 검사(실패 뒤 5분). 실패하면 Codex가 보낸 이유와 실행한 codex 위치 표시 | v0.3.0부터, 실사용 확인. v0.6.1 실패 이유 표시 |
 | Claude 사용량 | 5시간·7일 한도를 Claude Agent SDK로 직접 조회, 성공 후 최소 60초 자동 갱신, 일시 오류 뒤 자동 재시도와 정지 사유 표시. 잠자기·화면 잠김·모니터 꺼짐 동안은 쉼. **공식 Claude CLI 설치·로그인 필요** | v0.4.0 신규, v0.4.1 복구 정책, v0.6.0 잠김 동안 쉼. 장시간 안정성 미확정 |
 | 새 버전 알림 | 하루 1회 GitHub 최신 정식 Release 확인(로그인 없음, 앱 이름·버전만 보냄), 새 버전이면 팝오버 맨 아래에 표시·Release 페이지 열기. 설정 → 일반에서 끔 | v0.6.0 신규, 실제 GitHub로 확인 |
-| Claude 제한 초기화·추가 정보 | 「제한 초기화」 남은 횟수·기한(표시만), 모델별 7일 한도, 「추가 사용량」 켜짐·% | v0.5.0 신규, 자동 테스트·가짜 데이터 화면 확인. 실제 초기화 응답 미검증 |
+| Claude 제한 초기화·추가 정보 | 「제한 초기화」 남은 횟수·기한(표시만, 하나도 읽지 못하면 「확인 불가」), 모델별 7일 한도, 「추가 사용량」 켜짐·% | v0.5.0 신규, 자동 테스트·가짜 데이터 화면 확인. 실제 초기화 응답 미검증(v0.6.1에서 모를 때 "없음" 대신 「확인 불가」) |
 | AI 한도 경고 | 20% 초과~50% 크림 옐로, 20% 이하 펄 화이트와 별 반짝임·`✦ N% 남음 · 부족` | v0.4.1 신규, 개발자 Mac 실제 팝오버에서 확인 |
 | Claude statusLine 대체 | 직접 조회 불가·실패 시 statusLine 수신값과 마지막 성공값 표시 | v0.1.0부터 유지 |
 | Google Antigravity 사용량 | 공식 AGY CLI `/usage`를 5분 조건으로 직접 조회, 실패 시 statusLine 대체 | v0.3.0부터 |
