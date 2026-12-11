@@ -104,7 +104,9 @@ struct WindowVisibilityReporter: NSViewRepresentable {
 /// All values come from the app's one `SystemMonitorStore` and `ProcessTopStore`.
 struct CPUPopoverView: View {
     let controller: SystemWidgetController
-    @ObservedObject var store: SystemMonitorStore
+    /// Held as a plain value: the gate passes its changes on only while the popover is on screen (TODO 19).
+    let store: SystemMonitorStore
+    @StateObject private var gate: PopoverRefreshGate
     @ObservedObject var processTop: ProcessTopStore
     let icons: ProcessIconProvider
     let settingsWindow: SettingsWindowManager
@@ -114,6 +116,16 @@ struct CPUPopoverView: View {
     @State private var showsHelp = false
     @State private var showsAllProcesses = false
     @State private var windowHandle = PopoverWindowHandle()
+
+    init(controller: SystemWidgetController, store: SystemMonitorStore, processTop: ProcessTopStore,
+         icons: ProcessIconProvider, settingsWindow: SettingsWindowManager) {
+        self.controller = controller
+        self.store = store
+        _gate = StateObject(wrappedValue: PopoverRefreshGate(store: store))
+        self.processTop = processTop
+        self.icons = icons
+        self.settingsWindow = settingsWindow
+    }
 
     static let help = "프로세스 CPU 사용률은 코어 1개를 100%로 계산하므로 여러 코어를 쓰면 100%를 넘을 수 있습니다. 위의 전체 CPU 사용률은 모든 코어를 기준으로 계산합니다. 권한에 따라 일부 프로세스는 표시되지 않을 수 있습니다."
 
@@ -138,6 +150,7 @@ struct CPUPopoverView: View {
             SystemPopoverVisibility.set(.cpu, visible: false, controller: controller, source: "disappear")
         }
         .background(WindowVisibilityReporter(handle: windowHandle) { visible in
+            gate.setVisible(visible)
             if !visible { showsAllProcesses = false } // Each opening starts folded.
             SystemPopoverVisibility.set(.cpu, visible: visible, controller: controller, source: "window")
         })

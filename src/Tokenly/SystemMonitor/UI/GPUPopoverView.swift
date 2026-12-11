@@ -6,7 +6,9 @@ import SwiftUI
 /// existing experimental measurement from `SystemMonitorStore`; chip name and core count are read once
 /// (`GPUDeviceInfo.current`). Appearance comes app-wide (`AppAppearanceApplier`).
 struct GPUPopoverView: View {
-    @ObservedObject var store: SystemMonitorStore
+    /// Held as a plain value: the gate passes its changes on only while the popover is on screen (TODO 19).
+    let store: SystemMonitorStore
+    @StateObject private var gate: PopoverRefreshGate
     let settingsWindow: SettingsWindowManager
     var device: GPUDeviceInfo = .current
     @Environment(\.openSettings) private var openSettings
@@ -14,6 +16,13 @@ struct GPUPopoverView: View {
     @Environment(\.colorScheme) private var colorScheme
     @State private var showsHelp = false
     @State private var windowHandle = PopoverWindowHandle()
+
+    init(store: SystemMonitorStore, settingsWindow: SettingsWindowManager, device: GPUDeviceInfo = .current) {
+        self.store = store
+        _gate = StateObject(wrappedValue: PopoverRefreshGate(store: store))
+        self.settingsWindow = settingsWindow
+        self.device = device
+    }
 
     private var dark: Bool { colorScheme == .dark }
     /// Soft baby blue accent, matching the GPU graph.
@@ -26,8 +35,8 @@ struct GPUPopoverView: View {
             .padding(8)
             .frame(width: 340)
             .background(.regularMaterial)
-            // No process scan here; the reporter only keeps the window for the settings button.
-            .background(WindowVisibilityReporter(handle: windowHandle) { _ in })
+            // No process scan here; the reporter keeps the window for the settings button and opens the refresh gate.
+            .background(WindowVisibilityReporter(handle: windowHandle) { gate.setVisible($0) })
     }
 
     private var card: some View {

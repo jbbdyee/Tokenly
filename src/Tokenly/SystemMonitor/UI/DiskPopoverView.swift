@@ -94,13 +94,21 @@ enum DiskPopoverPresentation {
 /// with the space composition, then live read and write graphs. Everything comes from the app's one
 /// `SystemMonitorStore` (no polling of its own). Appearance comes app-wide (`AppAppearanceApplier`).
 struct DiskPopoverView: View {
-    @ObservedObject var store: SystemMonitorStore
+    /// Held as a plain value: the gate passes its changes on only while the popover is on screen (TODO 19).
+    let store: SystemMonitorStore
+    @StateObject private var gate: PopoverRefreshGate
     let settingsWindow: SettingsWindowManager
     @Environment(\.openSettings) private var openSettings
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
     @State private var showsHelp = false
     @State private var windowHandle = PopoverWindowHandle()
+
+    init(store: SystemMonitorStore, settingsWindow: SettingsWindowManager) {
+        self.store = store
+        _gate = StateObject(wrappedValue: PopoverRefreshGate(store: store))
+        self.settingsWindow = settingsWindow
+    }
 
     private var dark: Bool { colorScheme == .dark }
     private var accent: Color { DiskPopoverPresentation.Palette.read(dark: dark) }
@@ -116,8 +124,8 @@ struct DiskPopoverView: View {
         }
         .frame(width: 340)
         .background(.regularMaterial)
-        // No sampling here; the reporter only keeps the window for the settings button.
-        .background(WindowVisibilityReporter(handle: windowHandle) { _ in })
+        // No sampling here; the reporter keeps the window for the settings button and opens the refresh gate.
+        .background(WindowVisibilityReporter(handle: windowHandle) { gate.setVisible($0) })
     }
 
     // MARK: Card: space

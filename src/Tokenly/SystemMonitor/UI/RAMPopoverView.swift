@@ -6,7 +6,9 @@ import SwiftUI
 /// `ProcessTopStore`; appearance comes app-wide (`AppAppearanceApplier`), never per window.
 struct RAMPopoverView: View {
     let controller: SystemWidgetController
-    @ObservedObject var store: SystemMonitorStore
+    /// Held as a plain value: the gate passes its changes on only while the popover is on screen (TODO 19).
+    let store: SystemMonitorStore
+    @StateObject private var gate: PopoverRefreshGate
     @ObservedObject var processTop: ProcessTopStore
     let icons: ProcessIconProvider
     let settingsWindow: SettingsWindowManager
@@ -17,6 +19,16 @@ struct RAMPopoverView: View {
     @State private var showsTopHelp = false
     @State private var showsAllProcesses = false
     @State private var windowHandle = PopoverWindowHandle()
+
+    init(controller: SystemWidgetController, store: SystemMonitorStore, processTop: ProcessTopStore,
+         icons: ProcessIconProvider, settingsWindow: SettingsWindowManager) {
+        self.controller = controller
+        self.store = store
+        _gate = StateObject(wrappedValue: PopoverRefreshGate(store: store))
+        self.processTop = processTop
+        self.icons = icons
+        self.settingsWindow = settingsWindow
+    }
 
     /// Confirmed palette.
     static let appColor = Color(red: 0xA5 / 255, green: 0xE2 / 255, blue: 0xD7 / 255)
@@ -62,6 +74,7 @@ struct RAMPopoverView: View {
             SystemPopoverVisibility.set(.memory, visible: false, controller: controller, source: "disappear")
         }
         .background(WindowVisibilityReporter(handle: windowHandle) { visible in
+            gate.setVisible(visible)
             if !visible { showsAllProcesses = false } // Each opening starts folded.
             SystemPopoverVisibility.set(.memory, visible: visible, controller: controller, source: "window")
         })
