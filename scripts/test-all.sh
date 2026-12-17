@@ -85,6 +85,13 @@ unexpected_files() {
 # piled up to 235). Writes to the installed app's own existing file are kept out by TokenlyMain's idle test host.
 pref_files() { (cd "$HOME/Library/Preferences" && ls -1 | grep -i 'tokenly' | sort) || true; }
 
+# Catches the cause before the run: a test that names its settings domain itself (`suiteName: "…"`, or
+# `let name = "tokenly.…"` as in TODO 16) instead of taking one from TestDefaults.suite (TODO 20).
+literal_suites() {
+    (cd "$ROOT/src" && grep -nE 'suiteName:[[:space:]]*"|=[[:space:]]*"(tokenly\.|io\.github\.jbbdyee\.tokenly)' \
+        TokenlyTests/*.swift) || true
+}
+
 # Build folders are kept (not deleted automatically) and cleared with /private/tmp on restart.
 report_output() { echo "output: $OUT ($(du -sh "$OUT" | cut -f1)); delete it when no longer needed"; }
 
@@ -97,7 +104,12 @@ if [ -n "$unexpected" ]; then
     echo "$unexpected" | sed 's/^/  src\//' >&2
     fail "files above would be built into the app or tests; move them out of src/Tokenly and src/TokenlyTests" "(list above)"
 fi
-echo "ok"
+literal="$(literal_suites)"
+if [ -n "$literal" ]; then
+    echo "$literal" | sed 's/^/  src\//' >&2
+    fail "tests above name a settings domain themselves; use TestDefaults.suite(\"…\") instead" "(list above)"
+fi
+echo "ok  no test names its own settings domain"
 
 step "2/5 helper Node tests"
 (cd "$ROOT/src/ClaudeUsageHelper" && node --test > "$OUT/node.log" 2>&1) || fail "Node tests" "$OUT/node.log"
