@@ -258,12 +258,14 @@ final class CPUPopoverTests: XCTestCase {
         XCTAssertEqual(provider.lookupCount, 3)
     }
 
-    func testRunningApplicationIconOnlyForAppBundles() {
-        // The test host is Tokenly.app: a running application with an .app bundle.
-        let me = ProcessInfo.processInfo.processIdentifier
-        if let app = NSRunningApplication(processIdentifier: me), app.bundleURL?.pathExtension == "app", app.activationPolicy != .prohibited {
-            XCTAssertNotNil(ProcessIconProvider.runningApplicationIcon(me))
-        }
+    func testRunningApplicationIconOnlyForAppBundles() throws {
+        // Finder always runs in a logged-in session as a regular .app: it gets its own icon.
+        // (The test host cannot be the positive case: it runs idle with the .prohibited policy, see TestHostTests.)
+        let finder = try XCTUnwrap(NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first,
+                                   "Finder is not running")
+        XCTAssertNotNil(ProcessIconProvider.runningApplicationIcon(finder.processIdentifier), "A regular app gets its icon")
+        // The test host is an .app bundle but .prohibited (not shown as an app): generic icon.
+        XCTAssertNil(ProcessIconProvider.runningApplicationIcon(ProcessInfo.processInfo.processIdentifier))
         // launchd (PID 1) is not an application: generic icon, never a guessed one.
         XCTAssertNil(ProcessIconProvider.runningApplicationIcon(1))
         XCTAssertNil(ProcessIconProvider.runningApplicationIcon(-5))
