@@ -3,6 +3,7 @@
 #
 #   scripts/test-all.sh            all checks
 #   scripts/test-all.sh --quick    skip the Release and popover-fixture builds
+#   scripts/test-all.sh --keep     keep the temporary folder even when every check passes (combines with --quick)
 #
 # Checks, in order (the script stops at the first failure):
 #   1. git diff --check (whitespace in the working tree), and nothing unexpected in the app and test folders
@@ -14,25 +15,36 @@
 #   5. Popover fixture build (TOKENLY_POPOVER_FIXTURE), compile only
 #
 # Build products and logs go to a temporary folder outside the repository (override with TOKENLY_TEST_DIR).
+# When every check passes, the folder this script created is deleted (about 800MB, TODO 27); on a failure it is kept
+# so the logs can be read. A folder given in TOKENLY_TEST_DIR is never deleted.
 # Nothing is installed, signed, committed or uploaded, and no real account is queried.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 PROJECT="$ROOT/src/Tokenly.xcodeproj"
-OUT="${TOKENLY_TEST_DIR:-$(mktemp -d /private/tmp/tokenly-test-all.XXXXXX)}"
-mkdir -p "$OUT"
 quick=0
-case "${1:-}" in
-    "") ;;
-    --quick) quick=1 ;;
-    *) echo "usage: scripts/test-all.sh [--quick]" >&2; exit 64 ;;
-esac
+keep=0
+for arg in "$@"; do
+    case "$arg" in
+        --quick) quick=1 ;;
+        --keep) keep=1 ;;
+        *) echo "usage: scripts/test-all.sh [--quick] [--keep]" >&2; exit 64 ;;
+    esac
+done
+if [ -n "${TOKENLY_TEST_DIR:-}" ]; then
+    OUT="$TOKENLY_TEST_DIR"
+    own_out=0
+else
+    OUT="$(mktemp -d /private/tmp/tokenly-test-all.XXXXXX)"
+    own_out=1
+fi
+mkdir -p "$OUT"
 
 PRODUCT_FLAGS='$(inherited)'
 FIXTURE_FLAGS="$PRODUCT_FLAGS TOKENLY_POPOVER_FIXTURE"
 
 step() { printf '\n== %s\n' "$1"; }
-fail() { echo "FAILED: $1 (log: $2)" >&2; exit 1; }
+fail() { echo "FAILED: $1 (log: $2; folder kept: $OUT)" >&2; exit 1; }
 
 xctest() { # name flags
     local log="$OUT/test-$1.log" bundle="$OUT/test-$1.xcresult" summary="$OUT/test-$1-summary.json"
@@ -92,8 +104,26 @@ literal_suites() {
         TokenlyTests/*.swift) || true
 }
 
-# Build folders are kept (not deleted automatically) and cleared with /private/tmp on restart.
-report_output() { echo "output: $OUT ($(du -sh "$OUT" | cut -f1)); delete it when no longer needed"; }
+LSREGISTER=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
+INSTALLED_APP=/Applications/Tokenly.app
+
+# Called only after every check passed. The XCTest host app is built under the product bundle ID. Deleting such a copy
+# leaves a stale LaunchServices record; it is never unregistered here (lsregister -u on the product ID can hide the
+# installed app, see release.sh). Afterwards it only checks, read-only, that the installed app is still in the app list.
+finish_output() {
+    if [ "$keep" -eq 1 ] || [ "$own_out" -eq 0 ]; then
+        echo "output kept: $OUT ($(du -sh "$OUT" | cut -f1))"
+        return
+    fi
+    local size
+    size="$(du -sh "$OUT" | cut -f1)"
+    rm -rf -- "$OUT"
+    echo "output deleted: $OUT ($size; run with --keep to keep it)"
+    if [ -d "$INSTALLED_APP" ] && [ -x "$LSREGISTER" ] \
+        && [ "$("$LSREGISTER" -dump 2>/dev/null | grep -cE "^path: +$INSTALLED_APP( \(0x[0-9a-f]+\))?\$" || true)" -eq 0 ]; then
+        echo "WARNING: $INSTALLED_APP is not in the LaunchServices app list; nothing was changed" >&2
+    fi
+}
 
 echo "Tokenly test-all → $OUT"
 
@@ -127,7 +157,7 @@ echo "ok  no new preference files"
 
 if [ "$quick" -eq 1 ]; then
     printf '\n== 4-5/5 skipped (--quick)\n\nall checks passed (quick)\n'
-    report_output
+    finish_output
     exit 0
 fi
 
@@ -138,4 +168,4 @@ step "5/5 popover fixture build (TOKENLY_POPOVER_FIXTURE)"
 build fixture Release "$FIXTURE_FLAGS"
 
 printf '\nall checks passed\n'
-report_output
+finish_output
