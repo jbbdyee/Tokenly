@@ -54,6 +54,8 @@ final class ExternalProviderStore: ObservableObject {
     var isClaudePaused: Bool { isSystemAsleep || isScreenLocked || isDisplayAsleep }
     /// After a full wake the network may still be coming up; the first Claude refresh waits this long.
     let claudeWakeDelay: TimeInterval
+    /// Reads whether the screen is locked right now; the lock notifications only report changes.
+    private let screenLockedNow: () -> Bool
     private var directClaudeEnabled: Bool {
         (providers[.claude] as? ClaudeOptionalUsageProvider)?.usesDirectSDK == true
     }
@@ -61,6 +63,7 @@ final class ExternalProviderStore: ObservableObject {
     init(displaySettings: ProviderDisplaySettings,
          now: @escaping () -> Date = Date.init,
          claudeWakeDelay: TimeInterval = 20,
+         screenLockedNow: @escaping () -> Bool = ScreenLockState.isLocked,
          providers: [ExternalProviderID: any ExternalUsageProvider] = [
              .claude: ClaudeSubscriptionProvider(),
              .antigravity: AGYCombinedProvider(),
@@ -70,12 +73,12 @@ final class ExternalProviderStore: ObservableObject {
         self.now = now
         self.providers = providers
         self.claudeWakeDelay = max(0, claudeWakeDelay)
+        self.screenLockedNow = screenLockedNow
     }
 
     func start() {
         guard timer == nil else { return }
         refreshSelected()
-        if directClaudeEnabled, displaySettings.showsClaude { _ = refresh(.claude) }
         let observeClaudeWake = directClaudeEnabled
         if claudeWakeObserver == nil, observeClaudeWake {
             claudeWakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
@@ -109,7 +112,11 @@ final class ExternalProviderStore: ObservableObject {
                         Task { @MainActor [weak self] in self?.handleScreenLocked(locked) }
                     }
                 }
+            // Launched at a locked screen: no lock notification will come, so ask once. A later
+            // notification is handled after this and wins.
+            isScreenLocked = screenLockedNow()
         }
+        if directClaudeEnabled, displaySettings.showsClaude, !isClaudePaused { _ = refresh(.claude) }
         timer = Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in self?.refreshSelected() }
         }
@@ -232,6 +239,15 @@ final class ExternalProviderStore: ObservableObject {
         scheduleClaude(at: max(now(), networkReady))
     }
 
+}
+
+/// Current lock state for a launch at a locked screen. `CGSessionCopyCurrentDictionary` is public;
+/// the key is not documented, so a missing key reads as unlocked and Tokenly refreshes as before.
+enum ScreenLockState {
+    static func isLocked() -> Bool {
+        guard let session = CGSessionCopyCurrentDictionary() as? [String: Any] else { return false }
+        return (session["CGSSessionScreenIsLocked"] as? Bool) ?? false
+    }
 }
 
 /// Distributed notifications are held back while an app is inactive, which a menu bar app nearly

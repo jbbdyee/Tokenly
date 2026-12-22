@@ -860,7 +860,8 @@ extension ClaudeOptionalUsageTests {
 
     @MainActor
     private func makePauseStore(_ clock: Clock, _ runner: SequenceRunner,
-                                wakeDelay: TimeInterval = 0) -> ExternalProviderStore {
+                                wakeDelay: TimeInterval = 0,
+                                lockedAtLaunch: Bool = false) -> ExternalProviderStore {
         let provider = ClaudeOptionalUsageProvider(
             statusLine: MockStatusLine(result: .failure(.noData)),
             route: .experimentalDirect(provider: ClaudeDirectUsageProvider(runner: runner, now: { clock.date }),
@@ -872,7 +873,56 @@ extension ClaudeOptionalUsageTests {
         let settings = ProviderDisplaySettings(defaults: defaults)
         settings.showsClaude = true
         return ExternalProviderStore(displaySettings: settings, now: { clock.date },
-                                     claudeWakeDelay: wakeDelay, providers: [.claude: provider])
+                                     claudeWakeDelay: wakeDelay, screenLockedNow: { lockedAtLaunch },
+                                     providers: [.claude: provider])
+    }
+
+    @MainActor
+    func testLaunchAtLockedScreenWaitsForUnlockThenRefreshesAtOnce() async throws {
+        let clock = Clock()
+        let runner = SequenceRunner([.success(directJSON)])
+        let store = makePauseStore(clock, runner, lockedAtLaunch: true)
+        defer { store.handleSystemWillSleep() }
+        store.start()
+        XCTAssertTrue(store.isScreenLocked, "a launch at a locked screen knows it without a notification")
+        XCTAssertTrue(store.isClaudePaused)
+        clock.date = clock.date.addingTimeInterval(600)
+        try await Task.sleep(nanoseconds: 300_000_000)
+        var calls = await runner.calls
+        XCTAssertEqual(calls, 0, "nothing is requested while locked")
+        store.handleScreenLocked(false)
+        for _ in 0..<50 { if await runner.calls >= 1 { break }; try await Task.sleep(nanoseconds: 20_000_000) }
+        calls = await runner.calls
+        XCTAssertEqual(calls, 1, "unlock refreshes without waiting for an interval")
+    }
+
+    @MainActor
+    func testLaunchAtUnlockedScreenRefreshesAtOnce() async throws {
+        let clock = Clock()
+        let runner = SequenceRunner([.success(directJSON)])
+        let store = makePauseStore(clock, runner, lockedAtLaunch: false)
+        defer { store.handleSystemWillSleep() }
+        store.start()
+        XCTAssertFalse(store.isClaudePaused)
+        for _ in 0..<50 { if await runner.calls >= 1 { break }; try await Task.sleep(nanoseconds: 20_000_000) }
+        let calls = await runner.calls
+        XCTAssertEqual(calls, 1)
+    }
+
+    @MainActor
+    func testLockNotificationAfterAnUnlockedLaunchStillPauses() async throws {
+        let clock = Clock()
+        let runner = SequenceRunner([.success(directJSON), .success(directJSON)])
+        let store = makePauseStore(clock, runner, lockedAtLaunch: false)
+        defer { store.handleSystemWillSleep() }
+        store.start()
+        for _ in 0..<50 { if await runner.calls >= 1 { break }; try await Task.sleep(nanoseconds: 20_000_000) }
+        store.handleScreenLocked(true)
+        XCTAssertTrue(store.isClaudePaused)
+        clock.date = clock.date.addingTimeInterval(600)
+        try await Task.sleep(nanoseconds: 300_000_000)
+        let calls = await runner.calls
+        XCTAssertEqual(calls, 1, "the launch-time read does not override later lock notifications")
     }
 
     @MainActor
