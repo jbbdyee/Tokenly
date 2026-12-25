@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import XCTest
 @testable import Tokenly
@@ -125,6 +126,63 @@ final class UpdateCheckerTests: XCTestCase {
         XCTAssertEqual(calls, 1)
         off.isEnabled = true // Turning it back on shows the remembered release and checks when due.
         XCTAssertEqual(off.available?.tag, "v0.6.0")
+    }
+
+    @MainActor
+    func testRestsWhileAsleepAndChecksOnceAfterWake() async throws {
+        let suite = TestDefaults.suite("UpdateSleep")
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { TestDefaults.discard(defaults, suite: suite) }
+        var clock = Date(timeIntervalSince1970: 1_000_000)
+        var calls = 0
+        let data = release("v0.5.1")
+        let checker = UpdateChecker(currentVersion: "0.5.1", defaults: defaults, now: { clock },
+                                    wakeNotifications: NotificationCenter(), wakeDelay: 0.05) {
+            calls += 1; return data
+        }
+        await checker.checkIfDue()?.value
+        clock += 25 * 60 * 60 // A day has passed: a check is due.
+        checker.handleSystemWillSleep()
+        XCTAssertNil(checker.checkOnTimer(), "A dark wake tick must not ask GitHub")
+        // Dark wake followed by sleep cancels the pending wake check.
+        checker.handleSystemDidWake()
+        checker.handleSystemWillSleep()
+        try await Task.sleep(nanoseconds: 200_000_000)
+        XCTAssertEqual(calls, 1)
+        // A full wake skips the overdue tick and asks once after the delay.
+        checker.handleSystemDidWake()
+        XCTAssertNil(checker.checkOnTimer(), "No request before the network has had time to come up")
+        for _ in 0..<40 where calls < 2 { try await Task.sleep(nanoseconds: 50_000_000) }
+        XCTAssertEqual(calls, 2)
+        XCTAssertEqual(checker.lastOutcome, .upToDate)
+        clock += 60
+        XCTAssertNil(checker.checkOnTimer(), "Still at most once a day")
+        XCTAssertEqual(calls, 2)
+    }
+
+    @MainActor
+    func testShortNapDoesNotAskBeforeADay() async throws {
+        let suite = TestDefaults.suite("UpdateNap")
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { TestDefaults.discard(defaults, suite: suite) }
+        var clock = Date(timeIntervalSince1970: 1_000_000)
+        var calls = 0
+        let data = release("v0.5.1")
+        let center = NotificationCenter()
+        let checker = UpdateChecker(currentVersion: "0.5.1", defaults: defaults, now: { clock },
+                                    wakeNotifications: center, wakeDelay: 0.05) {
+            calls += 1; return data
+        }
+        checker.start() // Asks once at launch, then listens to sleep and wake.
+        for _ in 0..<40 where calls < 1 { try await Task.sleep(nanoseconds: 10_000_000) }
+        clock += 2 * 60 * 60
+        center.post(name: NSWorkspace.willSleepNotification, object: nil)
+        for _ in 0..<40 where !checker.isSystemAsleep { await Task.yield() }
+        XCTAssertTrue(checker.isSystemAsleep)
+        center.post(name: NSWorkspace.didWakeNotification, object: nil)
+        try await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertFalse(checker.isSystemAsleep)
+        XCTAssertEqual(calls, 1, "A two-hour nap does not add a GitHub request")
     }
 
     @MainActor

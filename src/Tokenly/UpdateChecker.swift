@@ -1,3 +1,5 @@
+import AppKit
+import Combine
 import Foundation
 
 /// A plain dotted release version such as "0.5.1" or "v0.6.0". Suffixes ("-beta") are not accepted.
@@ -102,14 +104,26 @@ final class UpdateChecker: ObservableObject {
     private let fetch: () async throws -> Data
     private var timer: Timer?
     private var isChecking = false
+    private let wakeNotifications: NotificationCenter
+    private var powerSubscriptions: [AnyCancellable] = []
+    private var wakeCheckTimer: Timer?
+    private var lastWakeAt: Date?
+    /// Set between willSleep and didWake. Hourly ticks during a dark wake see it and do nothing.
+    private(set) var isSystemAsleep = false
+    /// After a full wake the network may still be coming up; the wake check waits this long.
+    let wakeDelay: TimeInterval
 
     init(currentVersion: String?,
          defaults: UserDefaults = .standard,
          now: @escaping () -> Date = Date.init,
+         wakeNotifications: NotificationCenter = NSWorkspace.shared.notificationCenter,
+         wakeDelay: TimeInterval = 20,
          fetch: @escaping () async throws -> Data) {
         self.currentVersion = currentVersion.flatMap(AppVersion.init)
         self.defaults = defaults
         self.now = now
+        self.wakeNotifications = wakeNotifications
+        self.wakeDelay = max(0, wakeDelay)
         self.fetch = fetch
         isEnabled = defaults.object(forKey: Self.enabledKey) as? Bool ?? true
         lastCheckAt = defaults.object(forKey: Self.lastCheckKey) as? Date
@@ -127,9 +141,50 @@ final class UpdateChecker: ObservableObject {
     func start() {
         checkIfDue()
         guard timer == nil else { return }
+        powerSubscriptions = [
+            wakeNotifications.publisher(for: NSWorkspace.willSleepNotification).sink { [weak self] _ in
+                Task { @MainActor [weak self] in self?.handleSystemWillSleep() }
+            },
+            wakeNotifications.publisher(for: NSWorkspace.didWakeNotification).sink { [weak self] _ in
+                Task { @MainActor [weak self] in self?.handleSystemDidWake() }
+            }
+        ]
         timer = Timer.scheduledTimer(withTimeInterval: 60 * 60, repeats: true) { [weak self] _ in
-            Task { @MainActor [weak self] in self?.checkIfDue() }
+            Task { @MainActor [weak self] in self?.checkOnTimer() }
         }
+    }
+
+    func handleSystemWillSleep() {
+        isSystemAsleep = true
+        wakeCheckTimer?.invalidate()
+        wakeCheckTimer = nil
+    }
+
+    /// One delayed check per wake (only if a day has passed); repeated wake notifications replace the pending timer.
+    func handleSystemDidWake() {
+        isSystemAsleep = false
+        lastWakeAt = now()
+        wakeCheckTimer?.invalidate()
+        wakeCheckTimer = Timer.scheduledTimer(withTimeInterval: wakeDelay, repeats: false) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.wakeCheckTimer = nil
+                guard !self.isSystemAsleep else { return }
+                self.checkIfDue()
+            }
+        }
+    }
+
+    /// The hourly tick. An overdue tick in a dark wake would likely fail without network and then wait a
+    /// whole day, so it skips while asleep and just after a wake; the wake check covers it.
+    @discardableResult
+    func checkOnTimer() -> Task<Void, Never>? {
+        guard !isSystemAsleep else { return nil }
+        if let lastWakeAt {
+            let elapsed = now().timeIntervalSince(lastWakeAt)
+            if elapsed >= 0 && elapsed < wakeDelay { return nil }
+        }
+        return checkIfDue()
     }
 
     var isDue: Bool {
