@@ -178,6 +178,71 @@ final class AGYDirectUsageTests: XCTestCase {
         let finalCount = await provider.count
         XCTAssertEqual(finalCount, 2)
     }
+
+    @MainActor
+    func testAGYRestsWhileAsleepAndRefreshesOnceAfterWake() async throws {
+        let suite = TestDefaults.suite("AGYWake")
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { TestDefaults.discard(defaults, suite: suite) }
+        let settings = ProviderDisplaySettings(defaults: defaults)
+        settings.showsAGY = true
+        let clock = AGYTestClock(fetchedAt)
+        let provider = CountingFailureAGYProvider()
+        let store = ExternalProviderStore(displaySettings: settings, now: { clock.date }, claudeWakeDelay: 0.05,
+                                          providers: [.antigravity: provider])
+        defer { store.handleSystemWillSleep() }
+        store.refreshSelected()
+        for _ in 0..<100 {
+            if await provider.count >= 1 { break }
+            await Task.yield()
+        }
+        clock.date.addTimeInterval(600)
+        store.handleSystemWillSleep()
+        store.refreshOnTimer()
+        for _ in 0..<100 { await Task.yield() }
+        var count = await provider.count
+        XCTAssertEqual(count, 1, "A dark wake tick must not start the AGY CLI")
+        // Dark wake followed by sleep cancels the pending wake refresh.
+        store.handleSystemDidWake()
+        store.handleSystemWillSleep()
+        try await Task.sleep(nanoseconds: 200_000_000)
+        count = await provider.count
+        XCTAssertEqual(count, 1)
+        store.handleSystemDidWake()
+        store.handleSystemDidWake()
+        store.refreshOnTimer()
+        for _ in 0..<100 { await Task.yield() }
+        count = await provider.count
+        XCTAssertEqual(count, 1, "An overdue tick right after wake still waits for the network")
+        try await Task.sleep(nanoseconds: 300_000_000)
+        count = await provider.count
+        XCTAssertEqual(count, 2, "Repeated wake notifications collapse into one refresh")
+    }
+
+    @MainActor
+    func testWakeRefreshKeepsAGYFiveMinuteSpacing() async throws {
+        let suite = TestDefaults.suite("AGYWakeSpacing")
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { TestDefaults.discard(defaults, suite: suite) }
+        let settings = ProviderDisplaySettings(defaults: defaults)
+        settings.showsAGY = true
+        let clock = AGYTestClock(fetchedAt)
+        let provider = CountingFailureAGYProvider()
+        let store = ExternalProviderStore(displaySettings: settings, now: { clock.date }, claudeWakeDelay: 0.05,
+                                          providers: [.antigravity: provider])
+        defer { store.handleSystemWillSleep() }
+        store.refreshSelected()
+        for _ in 0..<100 {
+            if await provider.count >= 1 { break }
+            await Task.yield()
+        }
+        clock.date.addTimeInterval(120)
+        store.handleSystemWillSleep()
+        store.handleSystemDidWake()
+        try await Task.sleep(nanoseconds: 300_000_000)
+        let count = await provider.count
+        XCTAssertEqual(count, 1, "A short nap does not add an AGY request inside its five-minute spacing")
+    }
 }
 
 @MainActor

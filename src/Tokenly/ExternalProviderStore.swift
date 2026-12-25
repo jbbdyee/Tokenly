@@ -30,7 +30,9 @@ final class ExternalProviderStore: ObservableObject {
     private let now: () -> Date
     private var timer: Timer?
     private var lastAutomaticAGYAttempt: Date?
-    private var claudeWakeObserver: NSObjectProtocol?
+    private var systemWakeObserver: NSObjectProtocol?
+    /// AGY (and the status-line Claude feed) refresh once, `claudeWakeDelay` after a full wake.
+    private var wakeRefreshTimer: Timer?
     /// Direct SDK route health (stopped, waiting to retry, rate limited); nil without the SDK route.
     @Published private(set) var claudeDirectStatus: ClaudeDirectRefreshStatus?
     /// Result of the last manual refresh request for the direct route.
@@ -38,8 +40,8 @@ final class ExternalProviderStore: ObservableObject {
     /// When a manual refresh started a direct request that did not succeed; cleared by the next success.
     @Published private(set) var claudeManualFailureAt: Date?
     private var claudeTimer: Timer?
-    private var claudeSleepObserver: NSObjectProtocol?
-    /// Display sleep/wake and screen lock/unlock observers; installed once with the sleep observer.
+    private var systemSleepObserver: NSObjectProtocol?
+    /// Display sleep/wake and screen lock/unlock observers; installed once, only for the direct Claude route.
     private var claudeScreenObservers: [NSObjectProtocol] = []
     private var claudeLockObservers: [DistributedNotificationObserver] = []
     /// Set between willSleep and didWake. Timers that fire during a dark wake see it and do nothing.
@@ -52,7 +54,7 @@ final class ExternalProviderStore: ObservableObject {
     private var lastSystemWakeAt: Date?
     /// No automatic Claude request is scheduled or started while nobody can see the result.
     var isClaudePaused: Bool { isSystemAsleep || isScreenLocked || isDisplayAsleep }
-    /// After a full wake the network may still be coming up; the first Claude refresh waits this long.
+    /// After a full wake the network may still be coming up; the first refresh of each provider waits this long.
     let claudeWakeDelay: TimeInterval
     /// Reads whether the screen is locked right now; the lock notifications only report changes.
     private let screenLockedNow: () -> Bool
@@ -79,22 +81,21 @@ final class ExternalProviderStore: ObservableObject {
     func start() {
         guard timer == nil else { return }
         refreshSelected()
-        let observeClaudeWake = directClaudeEnabled
-        if claudeWakeObserver == nil, observeClaudeWake {
-            claudeWakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
+        if systemWakeObserver == nil {
+            systemWakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
                 forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
             ) { [weak self] _ in
                 Task { @MainActor [weak self] in
                     self?.handleSystemDidWake()
                 }
             }
-        }
-        if claudeSleepObserver == nil, directClaudeEnabled {
-            claudeSleepObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            systemSleepObserver = NSWorkspace.shared.notificationCenter.addObserver(
                 forName: NSWorkspace.willSleepNotification, object: nil, queue: .main
             ) { [weak self] _ in
                 Task { @MainActor [weak self] in self?.handleSystemWillSleep() }
             }
+        }
+        if claudeLockObservers.isEmpty, directClaudeEnabled {
             let workspace = NSWorkspace.shared.notificationCenter
             let displayEvents: [(Notification.Name, Bool)] = [
                 (NSWorkspace.screensDidSleepNotification, true), (NSWorkspace.screensDidWakeNotification, false)
@@ -118,8 +119,18 @@ final class ExternalProviderStore: ObservableObject {
         }
         if directClaudeEnabled, displaySettings.showsClaude, !isClaudePaused { _ = refresh(.claude) }
         timer = Timer.scheduledTimer(withTimeInterval: 300, repeats: true) { [weak self] _ in
-            Task { @MainActor [weak self] in self?.refreshSelected() }
+            Task { @MainActor [weak self] in self?.refreshOnTimer() }
         }
+    }
+
+    /// A dark wake can run the overdue tick before the network is up; the wake refresh covers it.
+    func refreshOnTimer() {
+        guard !isSystemAsleep else { return }
+        if let lastSystemWakeAt {
+            let elapsed = now().timeIntervalSince(lastSystemWakeAt)
+            if elapsed >= 0 && elapsed < claudeWakeDelay { return }
+        }
+        refreshSelected()
     }
 
     func refreshSelected(force: Bool = false) {
@@ -205,14 +216,26 @@ final class ExternalProviderStore: ObservableObject {
 
     func handleSystemWillSleep() {
         isSystemAsleep = true
+        wakeRefreshTimer?.invalidate()
+        wakeRefreshTimer = nil
         pauseClaude()
     }
 
-    /// One delayed refresh per wake; repeated wake notifications replace the pending timer.
+    /// One delayed refresh per wake; repeated wake notifications replace the pending timers.
+    /// AGY still keeps its five-minute spacing, so a wake soon after its last attempt adds nothing.
     func handleSystemDidWake() {
         isSystemAsleep = false
         lastSystemWakeAt = now()
         resumeClaude()
+        wakeRefreshTimer?.invalidate()
+        wakeRefreshTimer = Timer.scheduledTimer(withTimeInterval: claudeWakeDelay, repeats: false) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.wakeRefreshTimer = nil
+                guard !self.isSystemAsleep else { return }
+                self.refreshSelected()
+            }
+        }
     }
 
     func handleScreenLocked(_ locked: Bool) {
