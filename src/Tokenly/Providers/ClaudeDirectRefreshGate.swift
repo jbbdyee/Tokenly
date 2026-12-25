@@ -80,7 +80,7 @@ enum ClaudeManualRetryDecision: Equatable {
 ///
 /// Recovery policy:
 /// transient failures back off 5 then 10 minutes; the third in a row starts a 30-minute cooldown, and the
-/// third cooldown pauses until a manual retry. Rate limits wait for Retry-After (60 s–6 h) or 30 minutes
+/// third cooldown pauses until a manual retry; network failures keep cooling down instead of pausing. Rate limits wait for Retry-After (60 s–6 h) or 30 minutes
 /// doubling to 6 hours, and resume automatically. Authentication, permission and SDK-shape failures pause
 /// until a manual retry; unexpected model activity pauses and refuses manual retry.
 actor ClaudeDirectRefreshGate {
@@ -298,7 +298,9 @@ actor ClaudeDirectRefreshGate {
                 return
             }
             value.transientFailures = 0
-            let cooldowns = (value.cooldownCycles ?? 0) + 1
+            // Being offline is not a fault that stopping can fix: a network streak only cools down and is
+            // not counted toward the pause, so the route comes back by itself once the network does.
+            let cooldowns = (value.cooldownCycles ?? 0) + (kind == .network ? 0 : 1)
             value.cooldownCycles = cooldowns
             if cooldowns >= Self.maximumCooldowns {
                 value.pause(.repeatedFailures)
