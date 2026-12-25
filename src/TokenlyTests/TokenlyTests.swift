@@ -1047,13 +1047,13 @@ final class TokenlyTests: XCTestCase {
     }
 
     @MainActor
-    func testWakeNotificationRefreshesOnlyStaleCodexData() async {
+    func testWakeNotificationRefreshesOnlyStaleCodexData() async throws {
         let clock = UsageClock(Date(timeIntervalSince1970: 1_700_000_000))
         let first = UsageSnapshot(providerName: "Codex", windows: [UsageWindow(kind: .fiveHours, usedPercent: 97, resetsAt: nil)], fetchedAt: clock.date)
         let second = UsageSnapshot(providerName: "Codex", windows: [UsageWindow(kind: .fiveHours, usedPercent: 99, resetsAt: nil)], fetchedAt: clock.date.addingTimeInterval(60))
         let provider = SequenceProvider(responses: [.success(first), .success(second)])
         let notifications = NotificationCenter()
-        let store = UsageStore(provider: provider, now: { clock.date }, wakeNotifications: notifications)
+        let store = UsageStore(provider: provider, now: { clock.date }, wakeNotifications: notifications, wakeDelay: 0.05)
         store.start()
         for _ in 0..<100 {
             if await provider.fetchCount > 0 { break }
@@ -1061,18 +1061,46 @@ final class TokenlyTests: XCTestCase {
         }
         clock.date.addTimeInterval(59)
         notifications.post(name: NSWorkspace.didWakeNotification, object: nil)
-        for _ in 0..<100 { await Task.yield() }
+        try await Task.sleep(nanoseconds: 300_000_000)
         let beforeWakeCount = await provider.fetchCount
-        XCTAssertEqual(beforeWakeCount, 1)
+        XCTAssertEqual(beforeWakeCount, 1, "Data under a minute old is not refreshed on wake")
         clock.date.addTimeInterval(1)
         notifications.post(name: NSWorkspace.didWakeNotification, object: nil)
-        for _ in 0..<100 {
-            if await provider.fetchCount >= 2 { break }
-            await Task.yield()
-        }
+        for _ in 0..<100 { await Task.yield() }
+        let rightAfterWakeCount = await provider.fetchCount
+        XCTAssertEqual(rightAfterWakeCount, 1, "The wake refresh waits for the network")
+        try await Task.sleep(nanoseconds: 300_000_000)
         let afterWakeCount = await provider.fetchCount
         XCTAssertEqual(afterWakeCount, 2)
         XCTAssertEqual(store.snapshot?.fetchedAt, second.fetchedAt)
+        notifications.post(name: NSWorkspace.willSleepNotification, object: nil)
+    }
+
+    @MainActor
+    func testCodexTimerRestsWhileAsleepAndWakeRefreshesOnce() async throws {
+        let clock = UsageClock(Date(timeIntervalSince1970: 1_700_000_000))
+        let snapshot = UsageSnapshot(providerName: "Codex", windows: [UsageWindow(kind: .fiveHours, usedPercent: 40, resetsAt: nil)], fetchedAt: clock.date)
+        let provider = SequenceProvider(responses: [.success(snapshot), .success(snapshot)])
+        let store = UsageStore(provider: provider, now: { clock.date }, wakeNotifications: NotificationCenter(), wakeDelay: 0.05)
+        if let task = store.refresh() { await task.value }
+        clock.date.addTimeInterval(600)
+        store.handleSystemWillSleep()
+        XCTAssertNil(store.refreshOnTimer(), "A dark wake tick must not start the Codex CLI")
+        // Dark wake followed by sleep cancels the pending wake refresh.
+        store.handleSystemDidWake()
+        store.handleSystemWillSleep()
+        try await Task.sleep(nanoseconds: 200_000_000)
+        var count = await provider.fetchCount
+        XCTAssertEqual(count, 1)
+        store.handleSystemDidWake()
+        store.handleSystemDidWake()
+        XCTAssertFalse(store.isSystemAsleep)
+        XCTAssertNil(store.refreshOnTimer(), "An overdue tick right after wake still waits for the network")
+        try await Task.sleep(nanoseconds: 300_000_000)
+        count = await provider.fetchCount
+        XCTAssertEqual(count, 2, "Repeated wake notifications collapse into one refresh")
+        XCTAssertNil(store.errorMessage)
+        store.handleSystemWillSleep()
     }
 
     @MainActor

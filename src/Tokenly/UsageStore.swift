@@ -34,26 +34,38 @@ final class UsageStore: ObservableObject {
     private let now: @MainActor () -> Date
     private let wakeNotifications: NotificationCenter
     private var refreshTimer: Timer?
-    private var wakeSubscription: AnyCancellable?
+    private var powerSubscriptions: [AnyCancellable] = []
+    private var wakeRefreshTimer: Timer?
     private var lastAttemptAt: Date?
+    private var lastWakeAt: Date?
+    /// Set between willSleep and didWake. Timer ticks during a dark wake see it and do nothing.
+    private(set) var isSystemAsleep = false
+    /// After a full wake the network may still be coming up; the wake refresh waits this long.
+    let wakeDelay: TimeInterval
     static let attentionRefreshInterval: TimeInterval = 60
     static let automaticRefreshInterval: TimeInterval = 60
     static let failedAutomaticRetryInterval: TimeInterval = 300
 
     init(provider: any UsageProvider, now: @escaping @MainActor () -> Date = Date.init,
-         wakeNotifications: NotificationCenter = NSWorkspace.shared.notificationCenter) {
+         wakeNotifications: NotificationCenter = NSWorkspace.shared.notificationCenter,
+         wakeDelay: TimeInterval = 20) {
         self.provider = provider
         self.now = now
         self.wakeNotifications = wakeNotifications
+        self.wakeDelay = max(0, wakeDelay)
     }
 
     func start() {
         guard refreshTimer == nil else { return }
         refresh()
-        wakeSubscription = wakeNotifications.publisher(for: NSWorkspace.didWakeNotification)
-            .sink { [weak self] _ in
-                Task { @MainActor [weak self] in _ = self?.refreshIfStale() }
+        powerSubscriptions = [
+            wakeNotifications.publisher(for: NSWorkspace.willSleepNotification).sink { [weak self] _ in
+                Task { @MainActor [weak self] in self?.handleSystemWillSleep() }
+            },
+            wakeNotifications.publisher(for: NSWorkspace.didWakeNotification).sink { [weak self] _ in
+                Task { @MainActor [weak self] in self?.handleSystemDidWake() }
             }
+        ]
         refreshTimer = Timer.scheduledTimer(withTimeInterval: Self.automaticRefreshInterval, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in self?.refreshOnTimer() }
         }
@@ -76,8 +88,35 @@ final class UsageStore: ObservableObject {
         return refresh()
     }
 
+    func handleSystemWillSleep() {
+        isSystemAsleep = true
+        wakeRefreshTimer?.invalidate()
+        wakeRefreshTimer = nil
+    }
+
+    /// One delayed refresh per wake; repeated wake notifications replace the pending timer.
+    func handleSystemDidWake() {
+        isSystemAsleep = false
+        lastWakeAt = now()
+        wakeRefreshTimer?.invalidate()
+        wakeRefreshTimer = Timer.scheduledTimer(withTimeInterval: wakeDelay, repeats: false) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.wakeRefreshTimer = nil
+                guard !self.isSystemAsleep else { return }
+                _ = self.refreshIfStale()
+            }
+        }
+    }
+
     @discardableResult
     func refreshOnTimer() -> Task<Void, Never>? {
+        // A dark wake can run the overdue tick before the network is up; the wake refresh covers it.
+        guard !isSystemAsleep else { return nil }
+        if let lastWakeAt {
+            let elapsed = now().timeIntervalSince(lastWakeAt)
+            if elapsed >= 0 && elapsed < wakeDelay { return nil }
+        }
         if errorMessage != nil, let lastAttemptAt {
             let elapsed = now().timeIntervalSince(lastAttemptAt)
             if elapsed >= 0 && elapsed < Self.failedAutomaticRetryInterval { return nil }
