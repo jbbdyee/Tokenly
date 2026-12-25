@@ -42,7 +42,9 @@ enum UsagePopoverCopy {
         switch status.phase {
         case .ready, .inFlight: break
         case .retryWaiting(let until):
-            lines.append("직접 조회가 일시적으로 실패했습니다. \(CompactDateTime.string(for: until)) 이후 자동으로 다시 시도하며, 새로고침으로 바로 재시도할 수 있습니다.")
+            let cause = status.lastErrorKind == .network
+                ? "인터넷에 연결하지 못해 직접 조회가 실패했습니다." : "직접 조회가 일시적으로 실패했습니다."
+            lines.append("\(cause) \(CompactDateTime.string(for: until)) 이후 자동으로 다시 시도하며, 새로고침으로 바로 재시도할 수 있습니다.")
         case .rateLimited(let until):
             lines.append("Claude 요청 제한으로 \(CompactDateTime.string(for: until))까지 직접 조회를 쉽니다.")
         case .paused(.authenticationRequired):

@@ -200,6 +200,80 @@ final class ClaudeOptionalUsageTests: XCTestCase {
         XCTAssertEqual(status.lastErrorKind, .transport)
     }
 
+    func testNetworkFailuresKeepCoolingDownAndNeverPause() async {
+        let gate = ClaudeDirectRefreshGate()
+        var time = Date(timeIntervalSince1970: 1_800_000_000)
+        // Five cooldown rounds offline (about 3.5 hours); a non-network streak would pause after three.
+        for _ in 1...5 {
+            for minutes in [5, 10] {
+                await assertBegin(gate, at: time, expected: true)
+                await gate.finish(error: ClaudeUsageRunnerError.network, at: time)
+                time = time.addingTimeInterval(TimeInterval(minutes * 60))
+            }
+            await assertBegin(gate, at: time, expected: true)
+            await gate.finish(error: ClaudeUsageRunnerError.network, at: time)
+            let waiting = await gate.status(at: time)
+            XCTAssertEqual(waiting.phase, .retryWaiting(until: time.addingTimeInterval(1800)))
+            XCTAssertEqual(waiting.lastErrorKind, .network)
+            await assertBegin(gate, at: time.addingTimeInterval(1799), expected: false)
+            time = time.addingTimeInterval(1800)
+        }
+        // The network is back: the next automatic attempt succeeds and the normal cadence returns.
+        await assertBegin(gate, at: time, expected: true)
+        await gate.finish(error: nil, at: time)
+        let healthy = await gate.status(at: time)
+        XCTAssertEqual(healthy.phase, .ready)
+        let next = await gate.nextEligibleAt
+        XCTAssertEqual(next, time.addingTimeInterval(300))
+    }
+
+    func testOfflineRoundsDoNotShortenTheStreakBeforeAnOtherFailurePauses() async {
+        let gate = ClaudeDirectRefreshGate()
+        var time = Date(timeIntervalSince1970: 1_800_000_000)
+        func streak(_ error: ClaudeUsageRunnerError) async {
+            for minutes in [5, 10] {
+                await assertBegin(gate, at: time, expected: true)
+                await gate.finish(error: error, at: time)
+                time = time.addingTimeInterval(TimeInterval(minutes * 60))
+            }
+            await assertBegin(gate, at: time, expected: true)
+            await gate.finish(error: error, at: time)
+        }
+        for _ in 1...4 { await streak(.network); time = time.addingTimeInterval(1800) }
+        // Other failures still get their full three rounds, then pause as before.
+        for round in 1...3 {
+            await streak(.timeout)
+            let status = await gate.status(at: time)
+            if round < 3 {
+                XCTAssertEqual(status.phase, .retryWaiting(until: time.addingTimeInterval(1800)))
+                time = time.addingTimeInterval(1800)
+            } else {
+                XCTAssertEqual(status.phase, .paused(.repeatedFailures))
+            }
+        }
+    }
+
+    func testDirectDetailNamesTheNetworkOnlyWhenItWasTheCause() {
+        let until = Date(timeIntervalSince1970: 1_800_001_800)
+        let when = CompactDateTime.string(for: until)
+        let retry = "이후 자동으로 다시 시도하며, 새로고침으로 바로 재시도할 수 있습니다."
+        func detail(_ phase: ClaudeDirectRefreshStatus.Phase, _ kind: ClaudeRefreshErrorKind?) -> String? {
+            UsagePopoverCopy.claudeDirectDetail(
+                ClaudeDirectRefreshStatus(phase: phase, lastSuccessAt: nil, lastErrorKind: kind))
+        }
+        XCTAssertEqual(detail(.retryWaiting(until: until), .network),
+                       "인터넷에 연결하지 못해 직접 조회가 실패했습니다. \(when) \(retry)\n정상 직접 조회 기록 없음")
+        for kind: ClaudeRefreshErrorKind in [.timeout, .transport, .sdkFailure, .interrupted] {
+            XCTAssertEqual(detail(.retryWaiting(until: until), kind),
+                           "직접 조회가 일시적으로 실패했습니다. \(when) \(retry)\n정상 직접 조회 기록 없음")
+        }
+        XCTAssertEqual(detail(.rateLimited(until: until), .rateLimited),
+                       "Claude 요청 제한으로 \(when)까지 직접 조회를 쉽니다.\n정상 직접 조회 기록 없음")
+        XCTAssertEqual(detail(.paused(.authenticationRequired), .authentication),
+                       "Claude CLI 로그인이 필요합니다. 터미널에서 claude에 다시 로그인한 뒤 새로고침하세요.\n정상 직접 조회 기록 없음")
+        XCTAssertNil(detail(.ready, nil))
+    }
+
     func testSuccessResetsTransientFailureCount() async {
         let gate = ClaudeDirectRefreshGate()
         let start = Date(timeIntervalSince1970: 1_800_000_000)
@@ -716,11 +790,11 @@ extension ClaudeOptionalUsageTests {
         await assertBegin(gate, at: lastAttempt.addingTimeInterval(1799), expected: false)
         let resumed = lastAttempt.addingTimeInterval(1800)
         await assertBegin(gate, at: resumed, expected: true)
-        await gate.finish(error: ClaudeUsageRunnerError.network, at: resumed)
-        // Only one automatic attempt: a further transient failure pauses with a recorded reason.
+        await gate.finish(error: ClaudeUsageRunnerError.timeout, at: resumed)
+        // Only one automatic attempt: a further transient (non-network) failure pauses with a recorded reason.
         let after = await gate.status(at: resumed.addingTimeInterval(86_400))
         XCTAssertEqual(after.phase, .paused(.repeatedFailures))
-        XCTAssertEqual(after.lastErrorKind, .network)
+        XCTAssertEqual(after.lastErrorKind, .timeout)
         let fields = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
         XCTAssertEqual(fields["attempts"] as? Int, 947)
         XCTAssertEqual(fields["pauseReason"] as? String, "repeatedFailures")
@@ -795,7 +869,8 @@ extension ClaudeOptionalUsageTests {
         var time = start
         while !(await repeated.isPaused) {
             await assertBegin(repeated, at: time, expected: true)
-            await repeated.finish(error: ClaudeUsageRunnerError.network, at: time)
+            // Not `.network`: an offline streak never pauses (see testNetworkFailuresKeepCoolingDownAndNeverPause).
+            await repeated.finish(error: ClaudeUsageRunnerError.timeout, at: time)
             time = await repeated.nextEligibleAt ?? time
         }
         let resume = await repeated.prepareManualRetry(at: time.addingTimeInterval(60))
