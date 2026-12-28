@@ -34,6 +34,8 @@ struct CodexRequestError: Equatable {
     /// Codex says its sign-in is gone (HTTP 401, `token_revoked`, an invalidated OAuth token). Judged on the
     /// whole message before it is cut, because the marker often sits past the first 120 characters.
     let needsLogin: Bool
+    /// Codex got no answer from its server (offline, DNS, refused connection), so nothing was rejected.
+    let isUnreachable: Bool
     /// The codex executable Tokenly ran, with the home folder shown as `~`.
     var cliPath: String?
 
@@ -41,6 +43,7 @@ struct CodexRequestError: Equatable {
         self.code = code
         self.reason = reason.flatMap(Self.sanitize)
         self.needsLogin = code == 401 || reason.map(Self.mentionsExpiredLogin) == true
+        self.isUnreachable = reason?.lowercased().contains("error sending request") == true
         self.cliPath = cliPath
     }
 
@@ -61,6 +64,9 @@ struct CodexRequestError: Equatable {
         var text: String
         if needsLogin {
             text = "Codex 로그인이 만료됐습니다 · 터미널에서 codex login"
+        } else if isUnreachable {
+            // The raw reason and the executable path do not help here, so both are left out.
+            return "Codex 서버에 연결하지 못했습니다. 인터넷 연결을 확인해 주세요."
         } else if isUnsupported {
             text = "Codex CLI가 사용량 요청을 지원하지 않습니다. Codex CLI를 업데이트해 주세요."
         } else if let reason {

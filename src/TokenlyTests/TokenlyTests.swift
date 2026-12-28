@@ -368,6 +368,24 @@ final class TokenlyTests: XCTestCase {
         }
     }
 
+    /// v0.6.4 said "거절했습니다" with the raw English reason while Wi-Fi was off (seen 2026-12-28).
+    func testUnreachableCodexServerIsNotShownAsARejection() {
+        let message = "failed to fetch codex rate limits: error sending request for url (https://chatgpt.com/backend-api/wham/usage)"
+        var offline = CodexRequestError(rpcError: ["code": -32603, "message": message])
+        offline.cliPath = "/opt/homebrew/bin/codex"
+        XCTAssertEqual(UsageProviderError.requestFailed(offline).userMessage,
+                       "Codex 서버에 연결하지 못했습니다. 인터넷 연결을 확인해 주세요.")
+        XCTAssertFalse(offline.needsLogin)
+
+        for answered in ["rate limits require ChatGPT sign-in",
+                         "failed to fetch codex rate limits: unexpected status 429 Too Many Requests"] {
+            let error = CodexRequestError(code: -32603, reason: answered)
+            XCTAssertFalse(error.isUnreachable, answered)
+            XCTAssertEqual(error.userMessage, "Codex가 사용량 요청을 거절했습니다: \(answered)")
+        }
+        XCTAssertTrue(CodexRequestError(code: 401, reason: message).userMessage.hasPrefix("Codex 로그인이 만료됐습니다"))
+    }
+
     func testCodexReasonIsOneShortLineWithPrivateTextMasked() {
         let token = String(repeating: "a1B2", count: 10)
         let reason = CodexRequestError.sanitize("signed in as me@example.com   key \(token)\nsecond line")
