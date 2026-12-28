@@ -81,20 +81,33 @@ extension UsageMenuView {
         if let extras {
             if !extras.modelWindows.isEmpty { claudeQuotaRows(extras.modelWindows) }
             VStack(alignment: .leading, spacing: 3) {
-                HStack {
-                    Text("제한 초기화").font(.caption.weight(.medium))
-                    Spacer()
-                    Text(ClaudeResetText.countText(extras.limitResets))
-                        .font(.caption.weight(.semibold)).monospacedDigit()
-                        .foregroundStyle(extras.limitResets.usableCount(now: Date()) > 0 ? .primary : .secondary)
+                if let count = ClaudeResetText.countText(extras.limitResets) {
+                    HStack {
+                        Text("제한 초기화").font(.caption.weight(.medium))
+                        Spacer()
+                        Text(count)
+                            .font(.caption.weight(.semibold)).monospacedDigit()
+                            .foregroundStyle(extras.limitResets.usableCount(now: Date()) > 0 ? .primary : .secondary)
+                    }
+                    .accessibilityElement(children: .combine)
+                    .help(ClaudeResetText.help)
+                } else {
+                    Button { NSWorkspace.shared.open(ClaudeResetText.usagePage) } label: {
+                        HStack {
+                            Text("제한 초기화").font(.caption.weight(.medium)).foregroundStyle(.primary)
+                            Spacer()
+                            Text(ClaudeResetText.link).font(.caption).foregroundStyle(.secondary)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help(ClaudeResetText.linkHelp)
                 }
                 ForEach(ClaudeResetText.detailLines(extras.limitResets), id: \.self) { line in
                     Text(line).font(.caption2).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            .accessibilityElement(children: .combine)
-            .help(ClaudeResetText.help)
             if let extra = extras.extraUsage {
                 HStack {
                     Text("추가 사용량").font(.caption.weight(.medium))

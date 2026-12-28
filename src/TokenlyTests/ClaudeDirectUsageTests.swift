@@ -122,20 +122,20 @@ final class ClaudeDirectUsageTests: XCTestCase {
     func testExtrasAreNotReportedWhenTheResponseLacksTheirKeys() throws {
         let result = try parse(#"{"rate_limits_available":true,"rate_limits":{"# + base + "}}")
         XCTAssertEqual(result.extras, ClaudeAccountExtras())
-        XCTAssertEqual(ClaudeResetText.countText(result.extras.limitResets, now: received), "정보 없음")
-        XCTAssertEqual(ClaudeResetText.detailLines(result.extras.limitResets, now: received),
-                       ["Claude CLI가 제한 초기화 정보를 제공하지 않았습니다."])
+        XCTAssertEqual(ClaudeResetText.countText(result.extras.limitResets, now: received), nil)
+        XCTAssertEqual(ClaudeResetText.detailLines(result.extras.limitResets, now: received), [])
     }
 
     /// v0.6.0 said "현재 초기화 없음" here while the Claude app listed a free reset: nothing read is unknown.
-    /// v0.6.1 blamed Tokenly ("읽지 못했습니다") although Claude had sent null: say Claude sent nothing.
-    func testNullResetKeysAreUnknownAndNotSent() throws {
+    /// Unknown (nil) shows the one-line link to Claude's usage page instead of a count or an explanation.
+    func testNullResetKeysAreUnknownAndShowOnlyTheLink() throws {
         let result = try parse(#"{"rate_limits_available":true,"rate_limits":{"# + base +
                                #","cedar_ember":null,"juniper_tide":null,"extra_usage":{"is_enabled":false,"utilization":null}}}"#)
         XCTAssertEqual(result.extras.limitResets, .blank)
-        XCTAssertEqual(ClaudeResetText.countText(result.extras.limitResets, now: received), "확인 불가")
-        XCTAssertEqual(ClaudeResetText.detailLines(result.extras.limitResets, now: received),
-                       [ClaudeResetText.notSent])
+        XCTAssertEqual(ClaudeResetText.countText(result.extras.limitResets, now: received), nil)
+        XCTAssertEqual(ClaudeResetText.detailLines(result.extras.limitResets, now: received), [])
+        XCTAssertEqual(ClaudeResetText.link, "Claude에서 확인 ↗")
+        XCTAssertEqual(ClaudeResetText.usagePage.absoluteString, "https://claude.ai/settings/usage")
         XCTAssertEqual(result.extras.extraUsage, ClaudeExtraUsage(isEnabled: false, usedPercent: nil))
         XCTAssertEqual(ClaudeResetText.extraUsageText(result.extras.extraUsage!), "꺼짐")
     }
@@ -169,11 +169,11 @@ final class ClaudeDirectUsageTests: XCTestCase {
         let available = try resets(#"{"eligible":true,"available":true,"resets_per_week":1}"#)
         XCTAssertEqual(ClaudeResetText.countText(available, now: now), "세션 초기화 가능")
         XCTAssertEqual(ClaudeResetText.detailLines(available, now: now),
-                       [ClaudeResetText.notSent, "세션 한도 초기화: 지금 사용 가능"])
+                       ["세션 한도 초기화: 지금 사용 가능"])
         let later = try resets(#"{"eligible":true,"available":false,"next_available_at":"2027-01-07T03:00:00Z"}"#)
-        XCTAssertEqual(ClaudeResetText.countText(later, now: now), "확인 불가")
+        XCTAssertEqual(ClaudeResetText.countText(later, now: now), nil)
         XCTAssertEqual(ClaudeResetText.detailLines(later, now: now, timeZone: zone),
-                       [ClaudeResetText.notSent, "세션 한도 초기화: 1월 7일 오후 12:00 이후 가능"])
+                       ["세션 한도 초기화: 1월 7일 오후 12:00 이후 가능"])
         let ineligible = try resets(#"{"eligible":false,"available":true}"#)
         XCTAssertEqual(ineligible, .blank)
     }
@@ -187,12 +187,13 @@ final class ClaudeDirectUsageTests: XCTestCase {
         // A grant in a shape Tokenly cannot read (no `resets_left`) is dropped, so the answer is unknown.
         let unreadable = try parse(#"{"rate_limits_available":true,"rate_limits":{"# + base + #","cedar_ember":{"grants":["# +
             #"{"label":"전체 초기화","left":1,"expires_at":"2027-01-10T00:00:00Z"}]}}}"#)
-        XCTAssertEqual(ClaudeResetText.countText(unreadable.extras.limitResets, now: now), "확인 불가")
-        XCTAssertEqual(ClaudeResetText.detailLines(unreadable.extras.limitResets, now: now), [ClaudeResetText.unreadable])
-        // Something other than an object or null is also unreadable, not "not sent".
+        XCTAssertEqual(ClaudeResetText.countText(unreadable.extras.limitResets, now: now), nil)
+        XCTAssertEqual(ClaudeResetText.detailLines(unreadable.extras.limitResets, now: now), [])
+        // Something other than an object or null is also unreadable, so unknown.
         let odd = try parse(#"{"rate_limits_available":true,"rate_limits":{"# + base + #","cedar_ember":[1]}}"#)
         XCTAssertEqual(odd.extras.limitResets, .empty)
-        XCTAssertEqual(ClaudeResetText.detailLines(odd.extras.limitResets, now: now), [ClaudeResetText.unreadable])
+        XCTAssertEqual(ClaudeResetText.countText(odd.extras.limitResets, now: now), nil)
+        XCTAssertEqual(ClaudeResetText.detailLines(odd.extras.limitResets, now: now), [])
     }
 
     func testModelWindowsAndExtraUsagePercent() throws {
